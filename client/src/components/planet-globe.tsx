@@ -72,10 +72,11 @@ const DOT_FRAGMENT_SHADER = `
 function projectPosition({ lat, lng }: Pick<Project, "lat" | "lng">, radius = GLOBE_RADIUS) {
   const latitude = THREE.MathUtils.degToRad(lat);
   const longitude = THREE.MathUtils.degToRad(lng);
+  // Match Three.js SphereGeometry UV mapping: u = (lng + 180) / 360 -> phi = lng + PI
   return new THREE.Vector3(
-    -radius * Math.cos(latitude) * Math.sin(longitude),
-    radius * Math.sin(latitude),
     radius * Math.cos(latitude) * Math.cos(longitude),
+    radius * Math.sin(latitude),
+    -radius * Math.cos(latitude) * Math.sin(longitude),
   );
 }
 
@@ -113,26 +114,44 @@ function DotGlobe({ isDay }: { isDay: boolean }) {
   return <points geometry={geometry} material={material} renderOrder={1} />;
 }
 
+const FLAG_LAYOUT: Record<string, { stem: number; side: "left" | "right" }> = {
+  msitubora: { stem: 0.34, side: "right" },
+  Veni: { stem: 0.56, side: "right" },
+  "kilimo-bunifu": { stem: 0.40, side: "left" },
+  cloudinfra: { stem: 0.36, side: "left" },
+  "konsalta-hub": { stem: 0.48, side: "right" },
+  aurora: { stem: 0.38, side: "left" },
+  geospatial: { stem: 0.48, side: "right" },
+  mailforge: { stem: 0.38, side: "right" },
+};
+
 function ProjectFlag({
   project,
   index,
   active,
+  isDay,
   onHover,
   onSelect,
 }: {
   project: Project;
   index: number;
   active: boolean;
+  isDay: boolean;
   onHover: (project: Project | null) => void;
   onSelect: (project: Project) => void;
 }) {
-  const position = useMemo(() => projectPosition(project, GLOBE_RADIUS + 0.05), [project]);
+  const position = useMemo(() => projectPosition(project, GLOBE_RADIUS), [project]);
   const rotation = useMemo(() => {
     const normal = position.clone().normalize();
     return new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), normal);
   }, [position]);
   const color = typeColor(project.type);
-  const labelOffset = index % 2 === 0 ? 0.48 : 0.64;
+  const layout = FLAG_LAYOUT[project.id] ?? {
+    stem: index % 2 === 0 ? 0.36 : 0.48,
+    side: index % 2 === 0 ? "right" : "left",
+  };
+  const stemHeight = layout.stem;
+  const isLeft = layout.side === "left";
 
   return (
     <group position={position} quaternion={rotation} renderOrder={2}>
@@ -151,44 +170,93 @@ function ProjectFlag({
           document.body.style.cursor = "auto";
         }}
       >
-        <mesh position={[0, 0.19, 0]}>
-          <cylinderGeometry args={[0.013, 0.013, 0.38, 10]} />
+        {/* Surface anchor ring */}
+        <mesh position={[0, 0.008, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+          <ringGeometry args={[0.024, 0.048, 20]} />
+          <meshBasicMaterial color={color} transparent opacity={0.85} side={THREE.DoubleSide} />
+        </mesh>
+        {/* Pin stem anchored to globe surface */}
+        <mesh position={[0, stemHeight / 2, 0]}>
+          <cylinderGeometry args={[0.011, 0.011, stemHeight, 10]} />
           <meshBasicMaterial color={color} />
         </mesh>
-        <mesh position={[0, 0.12, 0]}>
-          <sphereGeometry args={[active ? 0.105 : 0.075, 16, 16]} />
-          <meshBasicMaterial color={color} transparent opacity={0.9} />
+        {/* Pin head right at the top of the stem */}
+        <mesh position={[0, stemHeight, 0]}>
+          <sphereGeometry args={[active ? 0.072 : 0.052, 16, 16]} />
+          <meshBasicMaterial color={color} />
         </mesh>
-        <mesh position={[0, 0.2, 0]}>
-          <sphereGeometry args={[0.3, 16, 16]} />
+        {/* Invisible hit target */}
+        <mesh position={[0, stemHeight * 0.65, 0]}>
+          <sphereGeometry args={[0.26, 16, 16]} />
           <meshBasicMaterial transparent opacity={0} depthWrite={false} colorWrite={false} />
         </mesh>
-        <Html position={[0, labelOffset, 0]} center distanceFactor={7.5} occlude>
-          <button
-            type="button"
-            onClick={(event) => {
-              event.stopPropagation();
-              onSelect(project);
-            }}
-            onMouseEnter={() => onHover(project)}
-            onMouseLeave={() => onHover(null)}
+        {/* Flag pointer attached directly to the pin head */}
+        <Html position={[0, stemHeight, 0]} distanceFactor={7.5} occlude>
+          <div
             style={{
-              border: `1px solid ${color}`,
-              borderRadius: 3,
-              background: active ? color : "rgba(8, 15, 27, 0.88)",
-              color: "#F8FAFC",
-              cursor: "pointer",
-              padding: "5px 8px",
-              whiteSpace: "nowrap",
-              fontFamily: "'IBM Plex Mono', monospace",
-              fontSize: 9,
-              fontWeight: 700,
-              letterSpacing: "0.06em",
-              boxShadow: "0 4px 14px rgba(0,0,0,.35)",
+              display: "flex",
+              alignItems: "center",
+              flexDirection: isLeft ? "row-reverse" : "row",
+              transform: isLeft ? "translate(-100%, -50%)" : "translate(0%, -50%)",
+              pointerEvents: "auto",
             }}
           >
-            {project.name}
-          </button>
+            {/* Connector tick from pin head to flag */}
+            <span
+              style={{
+                width: 10,
+                height: 1.5,
+                background: color,
+                flexShrink: 0,
+              }}
+            />
+            <button
+              type="button"
+              onClick={(event) => {
+                event.stopPropagation();
+                onSelect(project);
+              }}
+              onMouseEnter={() => onHover(project)}
+              onMouseLeave={() => onHover(null)}
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: 6,
+                border: `1px solid ${color}`,
+                borderLeft: isLeft ? `1px solid ${color}` : `3px solid ${color}`,
+                borderRight: isLeft ? `3px solid ${color}` : `1px solid ${color}`,
+                borderRadius: 4,
+                background: active
+                  ? color
+                  : isDay
+                    ? "rgba(255, 255, 255, 0.94)"
+                    : "rgba(8, 15, 27, 0.92)",
+                color: active ? "#FFFFFF" : isDay ? "#0F172A" : "#F8FAFC",
+                cursor: "pointer",
+                padding: "4px 8px",
+                whiteSpace: "nowrap",
+                fontFamily: "'IBM Plex Mono', monospace",
+                fontSize: 9,
+                fontWeight: 700,
+                letterSpacing: "0.06em",
+                boxShadow: isDay
+                  ? "0 4px 12px rgba(15, 23, 42, 0.14)"
+                  : "0 4px 14px rgba(0, 0, 0, 0.48)",
+                backdropFilter: "blur(6px)",
+              }}
+            >
+              <span
+                style={{
+                  width: 5,
+                  height: 5,
+                  borderRadius: "50%",
+                  background: active ? "#FFFFFF" : color,
+                  flexShrink: 0,
+                }}
+              />
+              {project.name}
+            </button>
+          </div>
         </Html>
       </group>
     </group>
@@ -229,6 +297,7 @@ function GlobeScene({
           project={project}
           index={index}
           active={activeProject?.id === project.id}
+          isDay={isDay}
           onHover={onHoverProject}
           onSelect={(selected) => onSelectProject(activeProject?.id === selected.id ? null : selected)}
         />
