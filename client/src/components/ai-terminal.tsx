@@ -119,12 +119,13 @@ const STATIC_COMMANDS: Record<string, string[]> = {
   ],
 };
 
-type BlockType = "banner" | "cmd" | "output" | "error" | "loading";
+type BlockType = "banner" | "cmd" | "output" | "error" | "loading" | "projects" | "project";
 
 interface HistoryBlock {
   type: BlockType;
   text?: string;
   lines?: string[];
+  project?: (typeof PROJECTS)[number];
 }
 
 function BlinkCursor({ color }: { color: string }) {
@@ -143,6 +144,9 @@ interface TerminalProps {
 export default function AITerminal({ onClose }: TerminalProps) {
   const [themeKey, setThemeKey] = useState<string>("default");
   const activeTheme = THEMES[themeKey] || THEMES.default;
+  const [guideView, setGuideView] = useState<"start" | "explore" | "appearance">("start");
+  const [leavingProject, setLeavingProject] = useState<(typeof PROJECTS)[number] | null>(null);
+  const navigationTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const [history, setHistory] = useState<HistoryBlock[]>([
     {
@@ -181,6 +185,10 @@ export default function AITerminal({ onClose }: TerminalProps) {
     inputRef.current?.focus();
   }, []);
 
+  useEffect(() => () => {
+    if (navigationTimer.current) clearTimeout(navigationTimer.current);
+  }, []);
+
   const push = (cmd: string, lines: string[], type: BlockType = "output") => {
     setHistory((h) => [
       ...h,
@@ -189,8 +197,18 @@ export default function AITerminal({ onClose }: TerminalProps) {
     ]);
   };
 
-  const run = useCallback(async () => {
-    const raw = input.trim();
+  const openProject = useCallback((project: (typeof PROJECTS)[number]) => {
+    if (navigationTimer.current) clearTimeout(navigationTimer.current);
+    setLeavingProject(project);
+    navigationTimer.current = setTimeout(() => {
+      window.open(project.link, "_blank", "noopener,noreferrer");
+      setLeavingProject(null);
+      navigationTimer.current = null;
+    }, 1500);
+  }, []);
+
+  const run = useCallback(async (command?: string) => {
+    const raw = (command ?? input).trim();
     if (!raw) return;
     setInput("");
     setCmdHistory((h) => [raw, ...h]);
@@ -253,6 +271,15 @@ export default function AITerminal({ onClose }: TerminalProps) {
       return;
     }
 
+    if (cmd === "projects") {
+      setHistory((h) => [
+        ...h,
+        { type: "cmd", text: raw },
+        { type: "projects" },
+      ]);
+      return;
+    }
+
     if (STATIC_COMMANDS[cmd]) {
       push(raw, STATIC_COMMANDS[cmd]);
       return;
@@ -260,7 +287,7 @@ export default function AITerminal({ onClose }: TerminalProps) {
 
     if (cmd === "project") {
       const args = parts.slice(1).join(" ");
-      const proj = PROJECTS.find((p) => p.id === args.trim().toLowerCase());
+      const proj = PROJECTS.find((p) => p.id.toLowerCase() === args.trim().toLowerCase());
       if (!proj) {
         push(
           raw,
@@ -269,14 +296,10 @@ export default function AITerminal({ onClose }: TerminalProps) {
         );
         return;
       }
-      push(raw, [
-        `${proj.name} — ${proj.type}`,
-        `Region   ${proj.region}`,
-        `Year     ${proj.year}`,
-        `Stack    ${proj.stack.join(" · ")}`,
-        `Impact   ${proj.impact}`,
-        "",
-        proj.description,
+      setHistory((h) => [
+        ...h,
+        { type: "cmd", text: raw },
+        { type: "project", project: proj },
       ]);
       return;
     }
@@ -453,6 +476,74 @@ export default function AITerminal({ onClose }: TerminalProps) {
           </span>
         </div>
 
+        {/* Beginner-friendly navigation */}
+        <div
+          style={{
+            padding: isMobile ? "8px 10px" : "10px 14px",
+            background: activeTheme.header,
+            borderBottom: `1px solid ${activeTheme.border}`,
+          }}
+        >
+          <nav aria-label="Terminal guide" style={{ display: "flex", justifyContent: "center", gap: 6, flexWrap: "wrap" }}>
+            {[
+              ["start", "Start here"],
+              ["explore", "Explore portfolio"],
+              ["appearance", "Appearance"],
+            ].map(([id, label]) => (
+              <button
+                key={id}
+                onClick={() => setGuideView(id as typeof guideView)}
+                style={{
+                  border: `1px solid ${guideView === id ? activeTheme.primary : activeTheme.border}`,
+                  borderRadius: 8,
+                  padding: "7px 10px",
+                  color: guideView === id ? activeTheme.bg : activeTheme.text,
+                  background: guideView === id ? activeTheme.primary : activeTheme.bg,
+                  cursor: "pointer",
+                  font: "inherit",
+                  fontSize: 11,
+                }}
+              >
+                {label}
+              </button>
+            ))}
+          </nav>
+          <div style={{ marginTop: 8, color: activeTheme.text, fontSize: 11, lineHeight: 1.45 }}>
+            {guideView === "start" && (
+              <span>New here? Choose an option below, or type <strong>help</strong> for the full command list.</span>
+            )}
+            {guideView === "explore" && (
+              <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                {["about", "skills", "projects", "experience", "contact"].map((command) => (
+                  <button key={command} onClick={() => run(command)} style={{ color: activeTheme.primary, background: "transparent", border: 0, padding: "2px 0", cursor: "pointer", font: "inherit", fontSize: 11 }}>
+                    {command}
+                  </button>
+                ))}
+              </div>
+            )}
+            {guideView === "appearance" && (
+              <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
+                <span>Choose a terminal theme:</span>
+                {Object.keys(THEMES).slice(0, 12).map((name) => (
+                  <button
+                    key={name}
+                    onClick={() => { setThemeKey(name); run(`theme ${name}`); }}
+                    style={{ color: THEMES[name].primary, background: THEMES[name].bg, border: `1px solid ${THEMES[name].border}`, borderRadius: 5, padding: "2px 6px", cursor: "pointer", font: "inherit", fontSize: 10 }}
+                  >
+                    {name}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+
+        {leavingProject && (
+          <div role="status" style={{ padding: "8px 14px", background: activeTheme.primary, color: activeTheme.bg, fontSize: isMobile ? 11 : 12, fontWeight: 700 }}>
+            Leaving this portfolio for {leavingProject.name}… opening in a new tab.
+          </div>
+        )}
+
         {/* Output area */}
         <div
           style={{
@@ -490,6 +581,45 @@ export default function AITerminal({ onClose }: TerminalProps) {
               return (
                 <div key={bi} style={{ marginTop: 2 }}>
                   <BlinkCursor color={activeTheme.primary} />
+                </div>
+              );
+            }
+            if (block.type === "projects") {
+              return (
+                <div key={bi} style={{ marginTop: 8, display: "grid", gap: 7 }}>
+                  <div style={{ color: activeTheme.text }}>Select a project to visit its website in a new tab:</div>
+                  {PROJECTS.map((project) => (
+                    <a
+                      key={project.id}
+                      href={project.link}
+                      target="_blank"
+                      rel="noreferrer"
+                      onClick={(event) => { event.preventDefault(); openProject(project); }}
+                      style={{
+                        display: "block", textAlign: "left", color: activeTheme.primary, background: activeTheme.header,
+                        border: `1px solid ${activeTheme.border}`, borderRadius: 6, padding: "8px 10px",
+                        cursor: "pointer", font: "inherit", fontSize: "inherit", textDecoration: "none",
+                      }}
+                    >
+                      <strong>{project.name}</strong> <span style={{ color: activeTheme.text }}>— {project.link}</span>
+                    </a>
+                  ))}
+                </div>
+              );
+            }
+            if (block.type === "project" && block.project) {
+              const project = block.project;
+              return (
+                <div key={bi} style={{ color: activeTheme.text, marginTop: 6, lineHeight: 1.55 }}>
+                  <div style={{ color: activeTheme.primary, fontWeight: 700 }}>{project.name} — {project.type}</div>
+                  <div>Region   {project.region}</div>
+                  <div>Year     {project.year}</div>
+                  <div>Stack    {project.stack.join(" · ")}</div>
+                  <div>Impact   {project.impact}</div>
+                  <div style={{ marginTop: 6 }}>{project.description}</div>
+                  <a href={project.link} target="_blank" rel="noreferrer" onClick={(event) => { event.preventDefault(); openProject(project); }} style={{ display: "inline-block", marginTop: 8, color: activeTheme.primary, background: "transparent", border: `1px solid ${activeTheme.primary}`, borderRadius: 6, padding: "6px 9px", cursor: "pointer", font: "inherit", fontSize: "inherit", textDecoration: "none" }}>
+                    Visit project ↗ {project.link}
+                  </a>
                 </div>
               );
             }
