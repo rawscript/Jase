@@ -3,6 +3,7 @@ import { Canvas, useFrame } from "@react-three/fiber";
 import { Html, OrbitControls, useTexture } from "@react-three/drei";
 import * as THREE from "three";
 import { PROJECTS, typeColor } from "@/lib/world-data";
+import { CONSTELLATIONS, raDecToVector3 } from "@/lib/constellations";
 import ProjectPanel from "@/components/project-panel";
 
 type Project = (typeof PROJECTS)[number];
@@ -340,6 +341,141 @@ function GlobeScene({
   );
 }
 
+const STAR_VERTEX_SHADER = `
+  attribute float aSize;
+  attribute float aPhase;
+  attribute vec3 aColor;
+  uniform float u_time;
+  uniform float u_pixel_ratio;
+  varying vec3 vColor;
+  varying float vTwinkle;
+
+  void main() {
+    vColor = aColor;
+    vTwinkle = 0.78 + 0.22 * sin(u_time * 1.4 + aPhase);
+    vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
+    gl_PointSize = aSize * u_pixel_ratio * (38.0 / max(1.0, -mvPosition.z));
+    gl_Position = projectionMatrix * mvPosition;
+  }
+`;
+
+const STAR_FRAGMENT_SHADER = `
+  varying vec3 vColor;
+  varying float vTwinkle;
+
+  void main() {
+    float dist = length(gl_PointCoord - vec2(0.5));
+    if (dist > 0.5) discard;
+    float core = 1.0 - smoothstep(0.0, 0.24, dist);
+    float halo = (1.0 - smoothstep(0.0, 0.5, dist)) * 0.45;
+    float alpha = (core + halo) * vTwinkle;
+    gl_FragColor = vec4(vColor * (1.0 + core * 0.5), clamp(alpha, 0.0, 1.0));
+  }
+`;
+
+function StarConstellations() {
+  const skyRef = useRef<THREE.Group>(null!);
+
+  const { starGeometry, starMaterial, lineGeometry } = useMemo(() => {
+    const CELESTIAL_RADIUS = 38;
+    const BG_STAR_COUNT = 850;
+
+    // Deterministic seeded PRNG so background stars stay stable across renders.
+    let seed = 4219;
+    const rand = () => {
+      seed = (seed * 16807) % 2147483647;
+      return (seed - 1) / 2147483646;
+    };
+
+    const positions: number[] = [];
+    const colors: number[] = [];
+    const sizes: number[] = [];
+    const phases: number[] = [];
+
+    // 1. Named J2000 constellation stars (sized by apparent magnitude)
+    const linePositions: number[] = [];
+    const tmpColor = new THREE.Color();
+
+    for (const constellation of CONSTELLATIONS) {
+      const starPosMap = new Map<string, [number, number, number]>();
+      for (const star of constellation.stars) {
+        const pos = raDecToVector3(star.ra, star.dec, CELESTIAL_RADIUS);
+        starPosMap.set(star.id, pos);
+        positions.push(pos[0], pos[1], pos[2]);
+
+        tmpColor.set(star.color ?? "#F8FAFC");
+        colors.push(tmpColor.r, tmpColor.g, tmpColor.b);
+
+        // Brighter (lower mag) stars render larger on the celestial sphere.
+        const size = THREE.MathUtils.clamp(5.2 - star.mag * 0.68, 1.8, 6.4);
+        sizes.push(size);
+        phases.push(rand() * Math.PI * 2);
+      }
+
+      for (const [fromId, toId] of constellation.lines) {
+        const a = starPosMap.get(fromId);
+        const b = starPosMap.get(toId);
+        if (a && b) {
+          linePositions.push(a[0], a[1], a[2], b[0], b[1], b[2]);
+        }
+      }
+    }
+
+    // 2. Subtle background starfield distributed uniformly on the celestial sphere
+    const bgPalette = ["#E2E8F0", "#CBD5E1", "#BAE6FD", "#FEF3C7", "#F8FAFC"];
+    for (let i = 0; i < BG_STAR_COUNT; i++) {
+      const u = rand() * 2 - 1;
+      const theta = rand() * Math.PI * 2;
+      const r = CELESTIAL_RADIUS + 2;
+      const s = Math.sqrt(1 - u * u);
+      positions.push(r * s * Math.cos(theta), r * u, r * s * Math.sin(theta));
+
+      tmpColor.set(bgPalette[Math.floor(rand() * bgPalette.length)]);
+      const dim = 0.45 + rand() * 0.45;
+      colors.push(tmpColor.r * dim, tmpColor.g * dim, tmpColor.b * dim);
+      sizes.push(0.9 + rand() * 1.6);
+      phases.push(rand() * Math.PI * 2);
+    }
+
+    const sGeom = new THREE.BufferGeometry();
+    sGeom.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+    sGeom.setAttribute("aColor", new THREE.Float32BufferAttribute(colors, 3));
+    sGeom.setAttribute("aSize", new THREE.Float32BufferAttribute(sizes, 1));
+    sGeom.setAttribute("aPhase", new THREE.Float32BufferAttribute(phases, 1));
+
+    const sMat = new THREE.ShaderMaterial({
+      vertexShader: STAR_VERTEX_SHADER,
+      fragmentShader: STAR_FRAGMENT_SHADER,
+      uniforms: {
+        u_time: { value: 0 },
+        u_pixel_ratio: { value: Math.min(window.devicePixelRatio || 1, 1.75) },
+      },
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    });
+
+    const lGeom = new THREE.BufferGeometry();
+    lGeom.setAttribute("position", new THREE.Float32BufferAttribute(linePositions, 3));
+
+    return { starGeometry: sGeom, starMaterial: sMat, lineGeometry: lGeom };
+  }, []);
+
+  useFrame(({ clock, gl }) => {
+    starMaterial.uniforms.u_time.value = clock.getElapsedTime();
+    starMaterial.uniforms.u_pixel_ratio.value = gl.getPixelRatio();
+  });
+
+  return (
+    <group ref={skyRef} rotation={[THREE.MathUtils.degToRad(23.4), 0, 0]}>
+      <lineSegments geometry={lineGeometry}>
+        <lineBasicMaterial color="#93C5FD" transparent opacity={0.22} depthWrite={false} />
+      </lineSegments>
+      <points geometry={starGeometry} material={starMaterial} />
+    </group>
+  );
+}
+
 function GlobeFallback() {
   return (
     <Html center>
@@ -440,6 +576,7 @@ export default function PlanetGlobe({
         onPointerMissed={() => onSelectProject(null)}
       >
         <Suspense fallback={<GlobeFallback />}>
+          {!isDay && <StarConstellations />}
           <GlobeScene
             isDay={isDay}
             activeProject={activeProject}
