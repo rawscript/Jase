@@ -17,12 +17,16 @@ const DOT_VERTEX_SHADER = `
 
   void main() {
     vUv = uv;
-    // The supplied globe uses the map's red channel as a land mask. Points
-    // over ocean receive a zero size, leaving dense continent-only clusters.
-    float land = step(0.2, texture2D(u_map_tex, uv).r);
+    // Ocean pixels in dot-map.png are strongly blue with negligible red.
+    // Comparing blue vs green in linear space preserves dark green forests
+    // (Amazon, Congo, boreal, SE Asia) that a simple red threshold drops.
+    vec3 mapSample = texture2D(u_map_tex, uv).rgb;
+    float isOcean = step(mapSample.g * 1.15, mapSample.b) * step(mapSample.r, 0.035);
+    float land = 1.0 - isOcean;
     vec4 viewPosition = modelViewMatrix * vec4(position, 1.0);
-    vOpacity = clamp(1.15 - length(viewPosition.xyz) * 0.07, 0.20, 1.0);
-    gl_PointSize = land * u_dot_size;
+    vOpacity = clamp(1.42 - length(viewPosition.xyz) * 0.062, 0.45, 1.0);
+    float perspectiveScale = clamp(6.5 / max(1.0, -viewPosition.z), 0.55, 2.0);
+    gl_PointSize = land * u_dot_size * perspectiveScale;
     gl_Position = projectionMatrix * viewPosition;
   }
 `;
@@ -35,15 +39,33 @@ const DOT_FRAGMENT_SHADER = `
   varying float vOpacity;
 
   void main() {
-    float circle = 1.0 - smoothstep(0.35, 0.5, length(gl_PointCoord - vec2(0.5)));
+    float circle = 1.0 - smoothstep(0.42, 0.5, length(gl_PointCoord - vec2(0.5)));
     if (circle < 0.04) discard;
 
     vec3 mapColor = texture2D(u_map_tex, vUv).rgb;
     vec3 dayColor = mapColor;
-    // NASA Black Marble / VIIRS, stored locally for production use.
-    vec3 nightColor = texture2D(u_night_tex, vUv).rgb;
+
+    // Sample a 5-tap cross in NASA Black Marble / VIIRS so fine city
+    // corridors and coastlines are not skipped between sphere vertices.
+    vec2 texel = vec2(1.0 / 2048.0, 1.0 / 1024.0) * 1.35;
+    vec3 nCenter = texture2D(u_night_tex, vUv).rgb;
+    vec3 nLeft   = texture2D(u_night_tex, vUv - vec2(texel.x, 0.0)).rgb;
+    vec3 nRight  = texture2D(u_night_tex, vUv + vec2(texel.x, 0.0)).rgb;
+    vec3 nUp     = texture2D(u_night_tex, vUv + vec2(0.0, texel.y)).rgb;
+    vec3 nDown   = texture2D(u_night_tex, vUv - vec2(0.0, texel.y)).rgb;
+    vec3 nPeak   = max(max(nCenter, max(nLeft, nRight)), max(nUp, nDown));
+    vec3 nightSample = mix(nCenter, nPeak, 0.65);
+
+    // Subtle twilight-indigo landmass base so unlit regions stay connected
+    // and legible on dark mode, plus boosted warm golden VIIRS city lights.
+    vec3 nightLandBase = vec3(0.025, 0.042, 0.085) + dayColor * vec3(0.055, 0.075, 0.115);
+    float lightLuma = dot(nightSample, vec3(0.299, 0.587, 0.114));
+    float lightBoost = pow(clamp(lightLuma * 3.4, 0.0, 1.0), 0.68);
+    vec3 cityGlow = nightSample * 3.8 + vec3(1.0, 0.78, 0.42) * lightBoost * 1.1;
+    vec3 nightColor = max(nightLandBase, nightSample * 2.0) + cityGlow;
+
     vec3 color = mix(nightColor, dayColor, u_is_day);
-    gl_FragColor = vec4(color, circle * vOpacity * 0.92);
+    gl_FragColor = vec4(color, circle * vOpacity * 0.96);
   }
 `;
 
@@ -58,11 +80,11 @@ function projectPosition({ lat, lng }: Pick<Project, "lat" | "lng">, radius = GL
 }
 
 function DotGlobe({ isDay }: { isDay: boolean }) {
-  // This is the map texture supplied with the reference globe. Its red
-  // channel is the source of truth for the continent-only point mask.
+  // This is the map texture supplied with the reference globe. Its color
+  // channels drive the ocean-vs-land mask so all continents stay complete.
   const map = useTexture("/planet/dot-map.png");
   const nightMap = useTexture("/planet/viirs-night-lights.jpg");
-  const geometry = useMemo(() => new THREE.SphereGeometry(GLOBE_RADIUS, 360, 180), []);
+  const geometry = useMemo(() => new THREE.SphereGeometry(GLOBE_RADIUS, 540, 270), []);
   const material = useMemo(() => {
     map.colorSpace = THREE.SRGBColorSpace;
     map.anisotropy = 4;
@@ -74,7 +96,7 @@ function DotGlobe({ isDay }: { isDay: boolean }) {
       uniforms: {
         u_map_tex: { value: map },
         u_night_tex: { value: nightMap },
-        u_dot_size: { value: 2.15 },
+        u_dot_size: { value: 10 },
         u_is_day: { value: isDay ? 1 : 0 },
       },
       transparent: true,
@@ -83,8 +105,8 @@ function DotGlobe({ isDay }: { isDay: boolean }) {
   }, [map, nightMap]);
 
   useFrame(({ gl }) => {
-    const renderWidth = gl.getDrawingBufferSize(new THREE.Vector2()).x;
-    material.uniforms.u_dot_size.value = Math.min(7, Math.max(3, renderWidth * 0.006));
+    const renderHeight = gl.getDrawingBufferSize(new THREE.Vector2()).y;
+    material.uniforms.u_dot_size.value = Math.min(24, Math.max(5, renderHeight * 0.0125));
     material.uniforms.u_is_day.value = isDay ? 1 : 0;
   });
 
