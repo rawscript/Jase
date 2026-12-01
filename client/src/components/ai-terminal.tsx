@@ -419,11 +419,21 @@ export default function AITerminal({ onClose }: TerminalProps) {
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      {/* Terminal Window with Rounded Corners */}
       <div
         style={{
           width: isMobile ? "100%" : "min(820px, 96vw)",
-          height: isMobile ? "100%" : "min(540px, 90vh)",
+          height: isMobile ? "100%" : "auto",
+          display: "flex",
+          flexDirection: "column",
+          alignItems: "center",
+          gap: isMobile ? 0 : 12,
+        }}
+      >
+      {/* Terminal Window with Rounded Corners */}
+      <div
+        style={{
+          width: "100%",
+          height: isMobile ? "calc(100% - 128px)" : "min(540px, 75vh)",
           maxHeight: "100%",
           background: activeTheme.bg,
           border: isMobile ? "none" : `1px solid ${activeTheme.border}`,
@@ -474,68 +484,6 @@ export default function AITerminal({ onClose }: TerminalProps) {
           >
             jm — portfolio terminal
           </span>
-        </div>
-
-        {/* Beginner-friendly navigation */}
-        <div
-          style={{
-            padding: isMobile ? "8px 10px" : "10px 14px",
-            background: activeTheme.header,
-            borderBottom: `1px solid ${activeTheme.border}`,
-          }}
-        >
-          <nav aria-label="Terminal guide" style={{ display: "flex", justifyContent: "center", gap: 6, flexWrap: "wrap" }}>
-            {[
-              ["start", "Start here"],
-              ["explore", "Explore portfolio"],
-              ["appearance", "Appearance"],
-            ].map(([id, label]) => (
-              <button
-                key={id}
-                onClick={() => setGuideView(id as typeof guideView)}
-                style={{
-                  border: `1px solid ${guideView === id ? activeTheme.primary : activeTheme.border}`,
-                  borderRadius: 8,
-                  padding: "7px 10px",
-                  color: guideView === id ? activeTheme.bg : activeTheme.text,
-                  background: guideView === id ? activeTheme.primary : activeTheme.bg,
-                  cursor: "pointer",
-                  font: "inherit",
-                  fontSize: 11,
-                }}
-              >
-                {label}
-              </button>
-            ))}
-          </nav>
-          <div style={{ marginTop: 8, color: activeTheme.text, fontSize: 11, lineHeight: 1.45 }}>
-            {guideView === "start" && (
-              <span>New here? Choose an option below, or type <strong>help</strong> for the full command list.</span>
-            )}
-            {guideView === "explore" && (
-              <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-                {["about", "skills", "projects", "experience", "contact"].map((command) => (
-                  <button key={command} onClick={() => run(command)} style={{ color: activeTheme.primary, background: "transparent", border: 0, padding: "2px 0", cursor: "pointer", font: "inherit", fontSize: 11 }}>
-                    {command}
-                  </button>
-                ))}
-              </div>
-            )}
-            {guideView === "appearance" && (
-              <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
-                <span>Choose a terminal theme:</span>
-                {Object.keys(THEMES).slice(0, 12).map((name) => (
-                  <button
-                    key={name}
-                    onClick={() => { setThemeKey(name); run(`theme ${name}`); }}
-                    style={{ color: THEMES[name].primary, background: THEMES[name].bg, border: `1px solid ${THEMES[name].border}`, borderRadius: 5, padding: "2px 6px", cursor: "pointer", font: "inherit", fontSize: 10 }}
-                  >
-                    {name}
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
         </div>
 
         {leavingProject && (
@@ -713,6 +661,67 @@ export default function AITerminal({ onClose }: TerminalProps) {
             />
           </div>
         </div>
+      </div>
+      {/* Separate beginner control rack beneath the terminal */}
+      <div
+        style={{
+          width: isMobile ? "100%" : "fit-content",
+          maxWidth: "100%",
+          padding: isMobile ? "8px 10px" : 10,
+          background: `linear-gradient(180deg, ${activeTheme.border} 0%, ${activeTheme.header} 45%, ${activeTheme.bg} 100%)`,
+          border: `1px solid ${activeTheme.border}`,
+          borderRadius: isMobile ? 0 : 18,
+          boxShadow: isMobile ? "0 -8px 22px rgba(0,0,0,.24)" : "0 18px 34px rgba(0,0,0,.5), inset 0 1px rgba(255,255,255,.12)",
+          fontFamily: "'DejaVu Sans Mono', 'Liberation Mono', monospace",
+        }}
+      >
+        <nav aria-label="Terminal guide" style={{ display: "flex", justifyContent: "center", gap: 7, flexWrap: "wrap" }}>
+          {[
+            ["start", "START", "How this works"],
+            ["explore", "EXPLORE", "Portfolio shortcuts"],
+            ["appearance", "THEMES", "Choose a look"],
+          ].map(([id, label, description]) => (
+            <button
+              key={id}
+              title={description}
+              onClick={() => setGuideView(id as typeof guideView)}
+              style={{
+                minWidth: isMobile ? 84 : 112,
+                padding: "9px 12px",
+                border: `1px solid ${guideView === id ? activeTheme.primary : activeTheme.border}`,
+                borderRadius: 10,
+                color: guideView === id ? activeTheme.bg : activeTheme.text,
+                background: guideView === id ? activeTheme.primary : activeTheme.bg,
+                boxShadow: guideView === id ? `inset 0 1px rgba(255,255,255,.25), 0 3px 0 ${activeTheme.border}` : "inset 0 1px rgba(255,255,255,.1), 0 3px 0 rgba(0,0,0,.55)",
+                cursor: "pointer", font: "inherit", fontSize: 11, letterSpacing: ".08em",
+              }}
+            >
+              {label}
+            </button>
+          ))}
+        </nav>
+        <div style={{ marginTop: 8, textAlign: "center", color: activeTheme.text, fontSize: 11, lineHeight: 1.45 }}>
+          {guideView === "start" && <span>New here? Select a key, or type <strong>help</strong> in the terminal.</span>}
+          {guideView === "explore" && (
+            <div style={{ display: "flex", justifyContent: "center", gap: 10, flexWrap: "wrap" }}>
+              {["about", "skills", "projects", "experience", "contact"].map((command) => (
+                <button key={command} onClick={() => run(command)} style={{ color: activeTheme.primary, background: "transparent", border: 0, padding: "2px 0", cursor: "pointer", font: "inherit", fontSize: 11 }}>
+                  {command}
+                </button>
+              ))}
+            </div>
+          )}
+          {guideView === "appearance" && (
+            <div style={{ display: "flex", justifyContent: "center", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
+              {Object.keys(THEMES).slice(0, 12).map((name) => (
+                <button key={name} onClick={() => run(`theme ${name}`)} style={{ color: THEMES[name].primary, background: THEMES[name].bg, border: `1px solid ${THEMES[name].border}`, borderRadius: 5, padding: "2px 6px", cursor: "pointer", font: "inherit", fontSize: 10 }}>
+                  {name}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
       </div>
     </div>
   );
