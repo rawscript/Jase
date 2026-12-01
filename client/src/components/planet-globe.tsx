@@ -10,15 +10,19 @@ type Project = (typeof PROJECTS)[number];
 const GLOBE_RADIUS = 4;
 
 const DOT_VERTEX_SHADER = `
+  uniform sampler2D u_map_tex;
   uniform float u_dot_size;
   varying vec2 vUv;
   varying float vOpacity;
 
   void main() {
     vUv = uv;
+    // The supplied globe uses the map's red channel as a land mask. Points
+    // over ocean receive a zero size, leaving dense continent-only clusters.
+    float land = step(0.2, texture2D(u_map_tex, uv).r);
     vec4 viewPosition = modelViewMatrix * vec4(position, 1.0);
     vOpacity = clamp(1.15 - length(viewPosition.xyz) * 0.07, 0.20, 1.0);
-    gl_PointSize = u_dot_size;
+    gl_PointSize = land * u_dot_size;
     gl_Position = projectionMatrix * viewPosition;
   }
 `;
@@ -34,8 +38,13 @@ const DOT_FRAGMENT_SHADER = `
     if (circle < 0.04) discard;
 
     vec3 mapColor = texture2D(u_map_tex, vUv).rgb;
-    vec3 dayColor = mix(vec3(0.10, 0.25, 0.34), mapColor, 0.92);
-    vec3 nightColor = mix(vec3(0.04, 0.10, 0.19), mapColor, 0.50);
+    // A sparse, deterministic city-light field sits only on the same
+    // continent mask, giving dark mode a VIIRS-style light overlay.
+    float land = step(0.2, mapColor.r);
+    float cityNoise = fract(sin(dot(floor(vUv * vec2(960.0, 480.0)), vec2(12.9898, 78.233))) * 43758.5453);
+    float viirs = land * step(0.989, cityNoise);
+    vec3 dayColor = mapColor;
+    vec3 nightColor = mix(vec3(0.02, 0.06, 0.10), mapColor * 0.22, land) + vec3(1.0, 0.62, 0.25) * viirs;
     vec3 color = mix(nightColor, dayColor, u_is_day);
     gl_FragColor = vec4(color, circle * vOpacity * 0.92);
   }
@@ -71,7 +80,8 @@ function DotGlobe({ isDay }: { isDay: boolean }) {
   }, [map]);
 
   useFrame(({ gl }) => {
-    material.uniforms.u_dot_size.value = Math.min(3, Math.max(1.5, gl.getPixelRatio() * 1.35));
+    const renderWidth = gl.getDrawingBufferSize(new THREE.Vector2()).x;
+    material.uniforms.u_dot_size.value = Math.min(7, Math.max(3, renderWidth * 0.006));
     material.uniforms.u_is_day.value = isDay ? 1 : 0;
   });
 
@@ -158,7 +168,7 @@ function GlobeScene({
       {/* This invisible shell writes depth first, so flags on the far side of
           the globe do not show through its surface. */}
       <mesh renderOrder={0}>
-        <sphereGeometry args={[GLOBE_RADIUS, 96, 48]} />
+        <sphereGeometry args={[GLOBE_RADIUS - 0.025, 96, 48]} />
         <meshBasicMaterial colorWrite={false} />
       </mesh>
       <DotGlobe isDay={isDay} />
