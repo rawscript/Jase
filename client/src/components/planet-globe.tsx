@@ -61,7 +61,9 @@ function projectPosition({ lat, lng }: Pick<Project, "lat" | "lng">, radius = GL
 }
 
 function DotGlobe({ isDay }: { isDay: boolean }) {
-  const map = useTexture("/planet/albedo.webp");
+  // This is the map texture supplied with the reference globe. Its red
+  // channel is the source of truth for the continent-only point mask.
+  const map = useTexture("/planet/dot-map.png");
   const geometry = useMemo(() => new THREE.SphereGeometry(GLOBE_RADIUS, 180, 90), []);
   const material = useMemo(() => {
     map.colorSpace = THREE.SRGBColorSpace;
