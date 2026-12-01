@@ -29,6 +29,7 @@ const DOT_VERTEX_SHADER = `
 
 const DOT_FRAGMENT_SHADER = `
   uniform sampler2D u_map_tex;
+  uniform sampler2D u_night_tex;
   uniform float u_is_day;
   varying vec2 vUv;
   varying float vOpacity;
@@ -38,13 +39,9 @@ const DOT_FRAGMENT_SHADER = `
     if (circle < 0.04) discard;
 
     vec3 mapColor = texture2D(u_map_tex, vUv).rgb;
-    // A sparse, deterministic city-light field sits only on the same
-    // continent mask, giving dark mode a VIIRS-style light overlay.
-    float land = step(0.2, mapColor.r);
-    float cityNoise = fract(sin(dot(floor(vUv * vec2(960.0, 480.0)), vec2(12.9898, 78.233))) * 43758.5453);
-    float viirs = land * step(0.989, cityNoise);
     vec3 dayColor = mapColor;
-    vec3 nightColor = mix(vec3(0.02, 0.06, 0.10), mapColor * 0.22, land) + vec3(1.0, 0.62, 0.25) * viirs;
+    // NASA Black Marble / VIIRS, stored locally for production use.
+    vec3 nightColor = texture2D(u_night_tex, vUv).rgb;
     vec3 color = mix(nightColor, dayColor, u_is_day);
     gl_FragColor = vec4(color, circle * vOpacity * 0.92);
   }
@@ -64,22 +61,26 @@ function DotGlobe({ isDay }: { isDay: boolean }) {
   // This is the map texture supplied with the reference globe. Its red
   // channel is the source of truth for the continent-only point mask.
   const map = useTexture("/planet/dot-map.png");
-  const geometry = useMemo(() => new THREE.SphereGeometry(GLOBE_RADIUS, 180, 90), []);
+  const nightMap = useTexture("/planet/viirs-night-lights.jpg");
+  const geometry = useMemo(() => new THREE.SphereGeometry(GLOBE_RADIUS, 360, 180), []);
   const material = useMemo(() => {
     map.colorSpace = THREE.SRGBColorSpace;
     map.anisotropy = 4;
+    nightMap.colorSpace = THREE.SRGBColorSpace;
+    nightMap.anisotropy = 4;
     return new THREE.ShaderMaterial({
       vertexShader: DOT_VERTEX_SHADER,
       fragmentShader: DOT_FRAGMENT_SHADER,
       uniforms: {
         u_map_tex: { value: map },
+        u_night_tex: { value: nightMap },
         u_dot_size: { value: 2.15 },
         u_is_day: { value: isDay ? 1 : 0 },
       },
       transparent: true,
       depthWrite: false,
     });
-  }, [map]);
+  }, [map, nightMap]);
 
   useFrame(({ gl }) => {
     const renderWidth = gl.getDrawingBufferSize(new THREE.Vector2()).x;
@@ -224,6 +225,43 @@ function GlobeFallback() {
   );
 }
 
+function ZoomControls({
+  isDay,
+  isMobile,
+  onZoomIn,
+  onZoomOut,
+  onCenter,
+}: {
+  isDay: boolean;
+  isMobile: boolean;
+  onZoomIn: () => void;
+  onZoomOut: () => void;
+  onCenter: () => void;
+}) {
+  const buttonStyle = {
+    width: 36,
+    height: 36,
+    display: "grid",
+    placeItems: "center",
+    border: `1px solid ${isDay ? "#CBD5E1" : "#334155"}`,
+    borderRadius: 4,
+    background: isDay ? "rgba(255,255,255,.92)" : "rgba(15,23,42,.92)",
+    color: isDay ? "#0F172A" : "#F8FAFC",
+    boxShadow: "0 2px 10px rgba(0,0,0,.18)",
+    cursor: "pointer",
+    fontFamily: "'IBM Plex Mono', monospace",
+    fontSize: 18,
+  } as const;
+
+  return (
+    <div style={{ position: "absolute", right: isMobile ? 16 : 32, bottom: isMobile ? 22 : 32, zIndex: 30, display: "flex", flexDirection: "column", gap: 6 }}>
+      <button type="button" aria-label="Zoom in" title="Zoom in" onClick={onZoomIn} style={buttonStyle}>+</button>
+      <button type="button" aria-label="Zoom out" title="Zoom out" onClick={onZoomOut} style={buttonStyle}>−</button>
+      <button type="button" aria-label="Center globe" title="Center globe" onClick={onCenter} style={{ ...buttonStyle, fontSize: 17 }}>⌖</button>
+    </div>
+  );
+}
+
 interface PlanetGlobeProps {
   activeProject: Project | null;
   onSelectProject: (project: Project | null) => void;
@@ -239,12 +277,33 @@ export default function PlanetGlobe({
 }: PlanetGlobeProps) {
   const [hoveredProject, setHoveredProject] = useState<Project | null>(null);
   const [isMobile, setIsMobile] = useState(() => window.innerWidth <= 768);
+  const controlsRef = useRef<any>(null);
 
   useEffect(() => {
     const updateViewport = () => setIsMobile(window.innerWidth <= 768);
     window.addEventListener("resize", updateViewport);
     return () => window.removeEventListener("resize", updateViewport);
   }, []);
+
+  const zoomGlobe = (amount: number) => {
+    const controls = controlsRef.current;
+    if (!controls) return;
+    const distance = controls.object.position.distanceTo(controls.target);
+    const nextDistance = THREE.MathUtils.clamp(distance * amount, 7.4, 16);
+    controls.object.position
+      .sub(controls.target)
+      .setLength(nextDistance)
+      .add(controls.target);
+    controls.update();
+  };
+
+  const centerGlobe = () => {
+    const controls = controlsRef.current;
+    if (!controls) return;
+    controls.target.set(0, 0, 0);
+    controls.object.position.set(0, 0, 10.5);
+    controls.update();
+  };
 
   return (
     <div style={{ position: "relative", width: "100%", height: "100%" }}>
@@ -265,6 +324,7 @@ export default function PlanetGlobe({
           />
         </Suspense>
         <OrbitControls
+          ref={controlsRef}
           enablePan={false}
           enableZoom
           minDistance={7.4}
@@ -278,6 +338,16 @@ export default function PlanetGlobe({
           maxPolarAngle={Math.PI * 0.4}
         />
       </Canvas>
+
+      {!isContactOpen && (
+        <ZoomControls
+          isDay={isDay}
+          isMobile={isMobile}
+          onZoomIn={() => zoomGlobe(1 / 1.3)}
+          onZoomOut={() => zoomGlobe(1.3)}
+          onCenter={centerGlobe}
+        />
+      )}
 
       {hoveredProject && !activeProject && (
         <div
@@ -301,7 +371,7 @@ export default function PlanetGlobe({
             fontSize: isMobile ? 9 : 11, letterSpacing: "0.12em", color: isDay ? "#64748B" : "#94A3B8",
           }}
         >
-          DRAG TO SPIN · SCROLL OR PINCH TO ZOOM · CLICK A PROJECT FLAG
+          DRAG TO SPIN · SCROLL OR PINCH TO ZOOM · CLICK A PROJECT CARD
         </div>
       )}
 
