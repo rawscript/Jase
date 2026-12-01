@@ -133,6 +133,7 @@ export default function MapSearch({ activeProject, onSelectProject }: MapSearchP
       {/* Results Dropdown */}
       {isOpen && results.length > 0 && (
         <div
+          className="micro-pop-in"
           style={{
             position: "absolute",
             top: "100%",

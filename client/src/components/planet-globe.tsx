@@ -152,6 +152,22 @@ function ProjectFlag({
   };
   const stemHeight = layout.stem;
   const isLeft = layout.side === "left";
+  const ringRef = useRef<THREE.Mesh>(null!);
+  const headRef = useRef<THREE.Mesh>(null!);
+
+  useFrame(({ clock }, delta) => {
+    const t = (clock.getElapsedTime() * (active ? 1.6 : 0.85) + index * 0.7) % 1;
+    if (ringRef.current) {
+      const s = 1 + t * (active ? 1.8 : 1.25);
+      ringRef.current.scale.set(s, s, 1);
+      const mat = ringRef.current.material as THREE.MeshBasicMaterial;
+      mat.opacity = (1 - t) * (active ? 0.75 : 0.45);
+    }
+    if (headRef.current) {
+      const targetScale = active ? 1.35 : 1;
+      headRef.current.scale.lerp(new THREE.Vector3(targetScale, targetScale, targetScale), Math.min(1, delta * 10));
+    }
+  });
 
   return (
     <group position={position} quaternion={rotation} renderOrder={2}>
@@ -175,14 +191,19 @@ function ProjectFlag({
           <ringGeometry args={[0.024, 0.048, 20]} />
           <meshBasicMaterial color={color} transparent opacity={0.85} side={THREE.DoubleSide} />
         </mesh>
+        {/* Pulsing beacon ring */}
+        <mesh ref={ringRef} position={[0, 0.009, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+          <ringGeometry args={[0.036, 0.054, 24]} />
+          <meshBasicMaterial color={color} transparent opacity={0.45} side={THREE.DoubleSide} depthWrite={false} />
+        </mesh>
         {/* Pin stem anchored to globe surface */}
         <mesh position={[0, stemHeight / 2, 0]}>
           <cylinderGeometry args={[0.011, 0.011, stemHeight, 10]} />
           <meshBasicMaterial color={color} />
         </mesh>
         {/* Pin head right at the top of the stem */}
-        <mesh position={[0, stemHeight, 0]}>
-          <sphereGeometry args={[active ? 0.072 : 0.052, 16, 16]} />
+        <mesh ref={headRef} position={[0, stemHeight, 0]}>
+          <sphereGeometry args={[0.052, 16, 16]} />
           <meshBasicMaterial color={color} />
         </mesh>
         {/* Invisible hit target */}
@@ -212,6 +233,7 @@ function ProjectFlag({
             />
             <button
               type="button"
+              className="micro-btn"
               onClick={(event) => {
                 event.stopPropagation();
                 onSelect(project);
@@ -239,13 +261,16 @@ function ProjectFlag({
                 fontSize: 9,
                 fontWeight: 700,
                 letterSpacing: "0.06em",
-                boxShadow: isDay
-                  ? "0 4px 12px rgba(15, 23, 42, 0.14)"
-                  : "0 4px 14px rgba(0, 0, 0, 0.48)",
+                boxShadow: active
+                  ? `0 0 18px ${color}66, 0 4px 14px rgba(0, 0, 0, 0.35)`
+                  : isDay
+                    ? "0 4px 12px rgba(15, 23, 42, 0.14)"
+                    : "0 4px 14px rgba(0, 0, 0, 0.48)",
                 backdropFilter: "blur(6px)",
               }}
             >
               <span
+                className={active ? "micro-dot-pulse" : undefined}
                 style={{
                   width: 5,
                   height: 5,
@@ -345,10 +370,10 @@ function ZoomControls({
   } as const;
 
   return (
-    <div style={{ position: "absolute", right: isMobile ? 16 : 32, bottom: isMobile ? 22 : 32, zIndex: 30, display: "flex", flexDirection: "column", gap: 6 }}>
-      <button type="button" aria-label="Zoom in" title="Zoom in" onClick={onZoomIn} style={buttonStyle}>+</button>
-      <button type="button" aria-label="Zoom out" title="Zoom out" onClick={onZoomOut} style={buttonStyle}>−</button>
-      <button type="button" aria-label="Center globe" title="Center globe" onClick={onCenter} style={{ ...buttonStyle, fontSize: 17 }}>⌖</button>
+    <div className="micro-fade-up" style={{ position: "absolute", right: isMobile ? 16 : 32, bottom: isMobile ? 22 : 32, zIndex: 30, display: "flex", flexDirection: "column", gap: 6, animationDelay: "120ms" }}>
+      <button type="button" className="micro-btn" aria-label="Zoom in" title="Zoom in" onClick={onZoomIn} style={buttonStyle}>+</button>
+      <button type="button" className="micro-btn" aria-label="Zoom out" title="Zoom out" onClick={onZoomOut} style={buttonStyle}>−</button>
+      <button type="button" className="micro-btn" aria-label="Center globe" title="Center globe" onClick={onCenter} style={{ ...buttonStyle, fontSize: 17 }}>⌖</button>
     </div>
   );
 }
@@ -442,6 +467,7 @@ export default function PlanetGlobe({
 
       {hoveredProject && !activeProject && (
         <div
+          className="micro-pop-in"
           style={{
             position: "absolute", top: isMobile ? 88 : 28, left: "50%", transform: "translateX(-50%)",
             zIndex: 20, pointerEvents: "none", textAlign: "center", color: isDay ? "#0F172A" : "#F8FAFC",

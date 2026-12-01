@@ -168,16 +168,16 @@ export default function ProjectPanel({ project, onClose, isDay = true }: Project
             STACK
           </p>
           <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
-            {project.stack.map((s) => (
+            {project.stack.map((s, idx) => (
               <span
-                key={s}
+                key={s} className="micro-chip micro-fade-up"
                 style={{
                   fontSize: 11,
                   letterSpacing: "0.08em",
                   color: isDay ? "#374151" : "#E2E8F0",
                   border: `1px solid ${isDay ? "#D1D5DB" : "#475569"}`,
                   padding: "5px 12px",
-                  background: isDay ? "#fff" : "#0F172A",
+                  background: isDay ? "#fff" : "#0F172A", animationDelay: `${120 + idx * 35}ms`,
                 }}
               >
                 {s}
@@ -191,7 +191,7 @@ export default function ProjectPanel({ project, onClose, isDay = true }: Project
               <a
                 href={project.link}
                 target="_blank"
-                rel="noopener noreferrer"
+                rel="noopener noreferrer" className="micro-btn"
                 style={{
                   display: "inline-flex",
                   alignItems: "center",

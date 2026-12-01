@@ -55,7 +55,7 @@ export default function Navigation({
         }}
       >
         {/* Logo */}
-        <div style={{ pointerEvents: "auto" }}>
+        <div className="micro-fade-down" style={{ pointerEvents: "auto" }}>
           <p
             style={{
               fontFamily: "'Syne', sans-serif",
@@ -151,7 +151,7 @@ function NavButton({
 }) {
   return (
     <button
-      onClick={onClick}
+      onClick={onClick} className="micro-btn"
       onMouseEnter={(e) => {
         e.currentTarget.style.borderColor = "var(--global-theme-primary, #111)";
         e.currentTarget.style.color = "var(--global-theme-text, #111)";

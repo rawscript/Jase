@@ -147,6 +147,7 @@ export default function Home() {
 
       <button
         type="button"
+        className="micro-btn micro-fade-up"
         aria-label={isDay ? "Switch to night" : "Switch to day"}
         title={isDay ? "Switch to night" : "Switch to day"}
         onClick={toggleTheme}
