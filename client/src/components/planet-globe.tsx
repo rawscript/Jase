@@ -90,11 +90,13 @@ function DotGlobe({ isDay }: { isDay: boolean }) {
 
 function ProjectFlag({
   project,
+  index,
   active,
   onHover,
   onSelect,
 }: {
   project: Project;
+  index: number;
   active: boolean;
   onHover: (project: Project | null) => void;
   onSelect: (project: Project) => void;
@@ -105,6 +107,7 @@ function ProjectFlag({
     return new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), normal);
   }, [position]);
   const color = typeColor(project.type);
+  const labelOffset = index % 2 === 0 ? 0.48 : 0.64;
 
   return (
     <group position={position} quaternion={rotation} renderOrder={2}>
@@ -127,10 +130,6 @@ function ProjectFlag({
           <cylinderGeometry args={[0.013, 0.013, 0.38, 10]} />
           <meshBasicMaterial color={color} />
         </mesh>
-        <mesh position={[0.11, 0.35, 0]}>
-          <planeGeometry args={[0.22, 0.13]} />
-          <meshBasicMaterial color={color} side={THREE.DoubleSide} />
-        </mesh>
         <mesh position={[0, 0.12, 0]}>
           <sphereGeometry args={[active ? 0.105 : 0.075, 16, 16]} />
           <meshBasicMaterial color={color} transparent opacity={0.9} />
@@ -139,6 +138,33 @@ function ProjectFlag({
           <sphereGeometry args={[0.3, 16, 16]} />
           <meshBasicMaterial transparent opacity={0} depthWrite={false} colorWrite={false} />
         </mesh>
+        <Html position={[0, labelOffset, 0]} center distanceFactor={7.5} occlude>
+          <button
+            type="button"
+            onClick={(event) => {
+              event.stopPropagation();
+              onSelect(project);
+            }}
+            onMouseEnter={() => onHover(project)}
+            onMouseLeave={() => onHover(null)}
+            style={{
+              border: `1px solid ${color}`,
+              borderRadius: 3,
+              background: active ? color : "rgba(8, 15, 27, 0.88)",
+              color: "#F8FAFC",
+              cursor: "pointer",
+              padding: "5px 8px",
+              whiteSpace: "nowrap",
+              fontFamily: "'IBM Plex Mono', monospace",
+              fontSize: 9,
+              fontWeight: 700,
+              letterSpacing: "0.06em",
+              boxShadow: "0 4px 14px rgba(0,0,0,.35)",
+            }}
+          >
+            {project.name}
+          </button>
+        </Html>
       </group>
     </group>
   );
@@ -164,7 +190,7 @@ function GlobeScene({
   });
 
   return (
-    <group ref={globeRef} rotation={[THREE.MathUtils.degToRad(-8), THREE.MathUtils.degToRad(-18), 0]}>
+    <group ref={globeRef} rotation={[THREE.MathUtils.degToRad(-8), THREE.MathUtils.degToRad(-18), THREE.MathUtils.degToRad(-23.5)]}>
       {/* This invisible shell writes depth first, so flags on the far side of
           the globe do not show through its surface. */}
       <mesh renderOrder={0}>
@@ -172,10 +198,11 @@ function GlobeScene({
         <meshBasicMaterial colorWrite={false} />
       </mesh>
       <DotGlobe isDay={isDay} />
-      {PROJECTS.map((project) => (
+      {PROJECTS.map((project, index) => (
         <ProjectFlag
           key={project.id}
           project={project}
+          index={index}
           active={activeProject?.id === project.id}
           onHover={onHoverProject}
           onSelect={(selected) => onSelectProject(activeProject?.id === selected.id ? null : selected)}
@@ -245,6 +272,8 @@ export default function PlanetGlobe({
           enableDamping
           dampingFactor={0.08}
           enabled={!isContactOpen}
+          minPolarAngle={Math.PI * 0.4}
+          maxPolarAngle={Math.PI * 0.4}
         />
       </Canvas>
 
