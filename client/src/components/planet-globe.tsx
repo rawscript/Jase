@@ -130,6 +130,7 @@ function ProjectFlag({
   index,
   active,
   isDay,
+  occluderRef,
   onHover,
   onSelect,
 }: {
@@ -137,6 +138,7 @@ function ProjectFlag({
   index: number;
   active: boolean;
   isDay: boolean;
+  occluderRef: React.RefObject<THREE.Mesh>;
   onHover: (project: Project | null) => void;
   onSelect: (project: Project) => void;
 }) {
@@ -165,7 +167,8 @@ function ProjectFlag({
     }
     if (headRef.current) {
       const targetScale = active ? 1.35 : 1;
-      headRef.current.scale.lerp(new THREE.Vector3(targetScale, targetScale, targetScale), Math.min(1, delta * 10));
+      const nextScale = THREE.MathUtils.lerp(headRef.current.scale.x, targetScale, Math.min(1, delta * 10));
+      headRef.current.scale.setScalar(nextScale);
     }
   });
 
@@ -212,7 +215,7 @@ function ProjectFlag({
           <meshBasicMaterial transparent opacity={0} depthWrite={false} colorWrite={false} />
         </mesh>
         {/* Flag pointer attached directly to the pin head */}
-        <Html position={[0, stemHeight, 0]} distanceFactor={7.5} occlude>
+        <Html position={[0, stemHeight, 0]} distanceFactor={7.5} occlude={[occluderRef]}>
           <div
             style={{
               display: "flex",
@@ -302,17 +305,22 @@ function GlobeScene({
   onHoverProject: (project: Project | null) => void;
 }) {
   const globeRef = useRef<THREE.Group>(null!);
+  const occluderRef = useRef<THREE.Mesh>(null!);
+  const spinSpeedRef = useRef(0.09);
 
   useFrame((_, delta) => {
-    if (!activeProject && !hoveredProject) globeRef.current.rotation.y += delta * 0.09;
+    const dt = Math.min(delta, 0.05);
+    const targetSpeed = !activeProject && !hoveredProject ? 0.09 : 0;
+    spinSpeedRef.current = THREE.MathUtils.lerp(spinSpeedRef.current, targetSpeed, Math.min(1, dt * 6));
+    globeRef.current.rotation.y += dt * spinSpeedRef.current;
   });
 
   return (
     <group ref={globeRef} rotation={[THREE.MathUtils.degToRad(-8), THREE.MathUtils.degToRad(-18), THREE.MathUtils.degToRad(-23.5)]}>
-      {/* This invisible shell writes depth first, so flags on the far side of
-          the globe do not show through its surface. */}
-      <mesh renderOrder={0}>
-        <sphereGeometry args={[GLOBE_RADIUS - 0.025, 96, 48]} />
+      {/* This invisible shell writes depth first and acts as the sole raycast
+          occluder for Html labels, avoiding CPU raycasts against DotGlobe points. */}
+      <mesh ref={occluderRef} renderOrder={0}>
+        <sphereGeometry args={[GLOBE_RADIUS - 0.025, 32, 16]} />
         <meshBasicMaterial colorWrite={false} />
       </mesh>
       <DotGlobe isDay={isDay} />
@@ -323,6 +331,7 @@ function GlobeScene({
           index={index}
           active={activeProject?.id === project.id}
           isDay={isDay}
+          occluderRef={occluderRef}
           onHover={onHoverProject}
           onSelect={(selected) => onSelectProject(activeProject?.id === selected.id ? null : selected)}
         />
