@@ -407,7 +407,7 @@ export default function AITerminal({ onClose }: TerminalProps) {
         left: 0,
         width: "100vw",
         height: isMobile ? "100dvh" : "100vh",
-        zIndex: 50,
+        zIndex: 100,
         background: isMobile ? activeTheme.bg : "rgba(0,0,0,0.75)",
         backdropFilter: isMobile ? "none" : "blur(8px)",
         display: "flex",

@@ -119,7 +119,7 @@ export default function Home() {
       <PortfolioMap
         activeProject={activeProject}
         onSelectProject={setActiveProject}
-        isContactOpen={showContact}
+        isContactOpen={showContact || showTerminal}
         isDay={isDay}
       />
 

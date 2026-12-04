@@ -216,7 +216,7 @@ function ProjectFlag({
           <meshBasicMaterial transparent opacity={0} depthWrite={false} colorWrite={false} />
         </mesh>
         {/* Flag pointer attached directly to the pin head */}
-        <Html position={[0, stemHeight, 0]} distanceFactor={7.5} occlude={[occluderRef]}>
+        <Html position={[0, stemHeight, 0]} distanceFactor={7.5} zIndexRange={[10, 1]} occlude={[occluderRef]}>
           <div
             style={{
               display: "flex",

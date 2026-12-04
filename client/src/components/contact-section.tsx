@@ -105,7 +105,7 @@ export default function ContactScreen({ onClose }: ContactScreenProps) {
         left: 0,
         width: "100vw",
         height: "100dvh",
-        zIndex: 50,
+        zIndex: 100,
         background: "rgba(250, 248, 244, 0.85)",
         backdropFilter: "blur(6px)",
         display: "flex",
