@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef } from "react";
+import { useLocation } from "wouter";
 import PortfolioMap from "@/components/planet-globe";
 import Navigation from "@/components/navigation";
 import AITerminal from "@/components/ai-terminal";
@@ -59,6 +60,7 @@ function hasSavedThemeOverride() {
 }
 
 export default function Home() {
+  const [, setLocation] = useLocation();
   const [activeProject, setActiveProject] = useState<Project | null>(null);
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
   const [showTerminal, setShowTerminal] = useState(false);
@@ -202,7 +204,20 @@ export default function Home() {
 
       {/* Overlays */}
       {showTerminal && (
-        <AITerminal onClose={() => setShowTerminal(false)} />
+        <AITerminal
+          onClose={() => setShowTerminal(false)}
+          onFocusProject={(proj) => {
+            setSelectedCategory(null);
+            setActiveProject(proj);
+          }}
+          onSetDay={(nextDay) => {
+            setIsDay(nextDay);
+            window.localStorage.setItem(THEME_OVERRIDE_KEY, nextDay ? "day" : "night");
+            setHasThemeOverride(true);
+          }}
+          onOpenContact={() => setShowContact(true)}
+          onOpenAbout={() => setLocation("/about")}
+        />
       )}
 
       {/* Contact screen overlay */}

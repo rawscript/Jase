@@ -2,14 +2,9 @@ import { useState, useRef, useEffect, useCallback } from "react";
 import { PROJECTS } from "@/lib/world-data";
 import { applyGlobalTheme } from "@/lib/site-theme";
 
-// NVIDIA API Configuration
-const NVIDIA_CONFIG = {
-  baseUrl: import.meta.env.VITE_NVIDIA_BASE_URL || "https://integrate.api.nvidia.com/v1",
-  model: import.meta.env.VITE_NVIDIA_MODEL || "deepseek-ai/deepseek-v4-pro",
-  temperature: 1.0,
-  topP: 0.95,
-  maxTokens: 2000,
-};
+const TERMINAL_THEME_KEY = "portfolio-terminal-theme";
+const TERMINAL_HISTORY_KEY = "portfolio-terminal-cmd-history";
+const MAX_SAVED_HISTORY = 50;
 
 // name, background, text, accent, border, header
 const THEME_PALETTES: Array<[string, string, string, string, string, string]> = [
@@ -69,18 +64,41 @@ const THEMES = Object.fromEntries(
   ])
 ) as Record<string, { bg: string; text: string; primary: string; border: string; header: string }>;
 
+const ALL_COMMANDS = [
+  "about",
+  "skills",
+  "projects",
+  "project",
+  "focus",
+  "experience",
+  "contact",
+  "theme",
+  "themes",
+  "ask",
+  "day",
+  "night",
+  "goto",
+  "clear",
+  "help",
+];
+
+const QUICK_CHIPS = ["help", "projects", "skills", "theme", "contact", "day", "night"];
+
 const HELP_TEXT = [
   "Available commands:",
-  "  about         — Who is James Mwaura",
-  "  skills        — Technical skills & stack",
-  "  projects      — List all projects",
-  "  project <id>  — Detail on a project  (e.g. project msitubora)",
-  "  experience    — Work history",
-  "  contact       — How to reach James",
-  "  theme [-g] <name> — Change terminal or global theme",
-  "  ask <question> — Ask anything via AI (DeepSeek V4 Pro)",
-  "  clear         — Clear terminal",
-  "  help          — Show this menu",
+  "  about             — Who is James Mwaura",
+  "  skills            — Technical skills & stack",
+  "  projects          — List all projects",
+  "  project <id>      — Detail on a project (e.g. project msitubora)",
+  "  focus <id>        — Open a project directly on the 3D globe",
+  "  experience        — Work history",
+  "  contact           — How to reach James",
+  "  theme [-g] [name] — Browse or apply 47 terminal/global themes",
+  "  day / night       — Switch globe lighting mode",
+  "  goto <about|contact> — Jump to About page or Contact form",
+  "  ask <question>    — Search James's projects, stack & background",
+  "  clear (Ctrl+L)    — Clear terminal  |  Tab — Autocomplete",
+  "  help              — Show this menu",
 ];
 
 const STATIC_COMMANDS: Record<string, string[]> = {
@@ -119,7 +137,88 @@ const STATIC_COMMANDS: Record<string, string[]> = {
   ],
 };
 
-type BlockType = "banner" | "cmd" | "output" | "error" | "loading" | "projects" | "project";
+function answerPortfolioQuestion(questionRaw: string): string[] {
+  const q = questionRaw.toLowerCase();
+  const tokens = q.split(/[^a-z0-9+#.]+/).filter((t) => t.length > 1);
+
+  const scoredProjects = PROJECTS.map((p) => {
+    const haystack = [
+      p.id,
+      p.name,
+      p.type,
+      p.region,
+      p.year,
+      p.impact,
+      p.description,
+      ...p.stack,
+    ]
+      .join(" ")
+      .toLowerCase();
+
+    let score = 0;
+    for (const tok of tokens) {
+      if (haystack.includes(tok)) score += 1;
+      if (p.stack.some((s) => s.toLowerCase() === tok)) score += 2;
+      if (p.name.toLowerCase().includes(tok) || p.id.toLowerCase() === tok) score += 3;
+    }
+    return { project: p, score };
+  })
+    .filter((item) => item.score > 0)
+    .sort((a, b) => b.score - a.score);
+
+  if (scoredProjects.length > 0 && !q.includes("contact") && !q.includes("email")) {
+    const top = scoredProjects.slice(0, 3);
+    const lines = [
+      `Found ${scoredProjects.length} matching project${scoredProjects.length > 1 ? "s" : ""}:`,
+      "",
+    ];
+    for (const { project: p } of top) {
+      lines.push(`• ${p.name} (${p.region}, ${p.year}) — ${p.type}`);
+      lines.push(`  Impact: ${p.impact}`);
+      lines.push(`  Stack:  ${p.stack.join(" · ")}`);
+      lines.push(`  Tip:    run 'project ${p.id}' or 'focus ${p.id}'`);
+      lines.push("");
+    }
+    return lines;
+  }
+
+  if (q.includes("skill") || q.includes("tech") || q.includes("stack")) {
+    return STATIC_COMMANDS.skills;
+  }
+  if (q.includes("experience") || q.includes("work") || q.includes("history") || q.includes("career")) {
+    return STATIC_COMMANDS.experience;
+  }
+  if (q.includes("contact") || q.includes("reach") || q.includes("email") || q.includes("phone") || q.includes("hire")) {
+    return STATIC_COMMANDS.contact;
+  }
+  if (q.includes("project") || q.includes("built") || q.includes("portfolio")) {
+    return [
+      `James has built ${PROJECTS.length} featured projects across ${new Set(PROJECTS.map((p) => p.region)).size} regions:`,
+      "",
+      ...STATIC_COMMANDS.projects,
+    ];
+  }
+
+  return [
+    "James Mwaura — Full-Stack, Cloud & Data Engineer based in Nairobi, Kenya.",
+    "Try asking about a technology (e.g. 'ask AWS', 'ask React', 'ask PostGIS'),",
+    "or run 'projects', 'skills', 'experience', or 'contact'.",
+  ];
+}
+
+function longestCommonPrefix(items: string[]): string {
+  if (items.length === 0) return "";
+  let prefix = items[0];
+  for (let i = 1; i < items.length; i++) {
+    while (!items[i].startsWith(prefix)) {
+      prefix = prefix.slice(0, -1);
+      if (!prefix) return "";
+    }
+  }
+  return prefix;
+}
+
+type BlockType = "banner" | "cmd" | "output" | "error" | "loading" | "projects" | "project" | "themes";
 
 interface HistoryBlock {
   type: BlockType;
@@ -139,10 +238,27 @@ function BlinkCursor({ color }: { color: string }) {
 
 interface TerminalProps {
   onClose: () => void;
+  onFocusProject?: (project: (typeof PROJECTS)[number]) => void;
+  onSetDay?: (isDay: boolean) => void;
+  onOpenContact?: () => void;
+  onOpenAbout?: () => void;
 }
 
-export default function AITerminal({ onClose }: TerminalProps) {
-  const [themeKey, setThemeKey] = useState<string>("default");
+export default function AITerminal({
+  onClose,
+  onFocusProject,
+  onSetDay,
+  onOpenContact,
+  onOpenAbout,
+}: TerminalProps) {
+  const [themeKey, setThemeKey] = useState<string>(() => {
+    try {
+      const saved = window.localStorage.getItem(TERMINAL_THEME_KEY);
+      return saved && THEMES[saved] ? saved : "default";
+    } catch {
+      return "default";
+    }
+  });
   const activeTheme = THEMES[themeKey] || THEMES.default;
   const [leavingProject, setLeavingProject] = useState<(typeof PROJECTS)[number] | null>(null);
   const navigationTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -152,18 +268,26 @@ export default function AITerminal({ onClose }: TerminalProps) {
       type: "banner",
       lines: [
         "╔══════════════════════════════════════════════════════════╗",
-        "║      JAMES MWAURA — PORTFOLIO TERMINAL v1.0.0            ║",
+        "║      JAMES MWAURA — PORTFOLIO TERMINAL v1.1.0            ║",
         "║      Full-Stack · Cloud · Data Engineer                  ║",
         "╚══════════════════════════════════════════════════════════╝",
         "",
-        'Type "help" to see available commands.',
+        'Type "help" for commands, or press Tab to autocomplete.',
         "",
       ],
     },
   ]);
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
-  const [cmdHistory, setCmdHistory] = useState<string[]>([]);
+  const [cmdHistory, setCmdHistory] = useState<string[]>(() => {
+    try {
+      const saved = window.localStorage.getItem(TERMINAL_HISTORY_KEY);
+      const parsed = saved ? JSON.parse(saved) : [];
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  });
   const [histIdx, setHistIdx] = useState(-1);
   const bottomRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -175,6 +299,25 @@ export default function AITerminal({ onClose }: TerminalProps) {
     window.addEventListener("resize", checkMobile);
     return () => window.removeEventListener("resize", checkMobile);
   }, []);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(TERMINAL_THEME_KEY, themeKey);
+    } catch {
+      // ignore storage errors
+    }
+  }, [themeKey]);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(
+        TERMINAL_HISTORY_KEY,
+        JSON.stringify(cmdHistory.slice(0, MAX_SAVED_HISTORY))
+      );
+    } catch {
+      // ignore storage errors
+    }
+  }, [cmdHistory]);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -210,7 +353,7 @@ export default function AITerminal({ onClose }: TerminalProps) {
     const raw = (command ?? input).trim();
     if (!raw) return;
     setInput("");
-    setCmdHistory((h) => [raw, ...h]);
+    setCmdHistory((h) => [raw, ...h.filter((item) => item !== raw)].slice(0, MAX_SAVED_HISTORY));
     setHistIdx(-1);
 
     const parts = raw.split(/\s+/);
@@ -225,6 +368,49 @@ export default function AITerminal({ onClose }: TerminalProps) {
       return;
     }
 
+    if (cmd === "day" || cmd === "night") {
+      const nextDay = cmd === "day";
+      if (onSetDay) {
+        onSetDay(nextDay);
+        push(raw, [`Globe lighting switched to ${cmd} mode.`]);
+      } else {
+        push(raw, [`Globe lighting control unavailable in this view.`], "error");
+      }
+      return;
+    }
+
+    if (cmd === "goto") {
+      const target = (parts[1] || "").toLowerCase();
+      if (target === "about" && onOpenAbout) {
+        onClose();
+        onOpenAbout();
+        return;
+      }
+      if (target === "contact" && onOpenContact) {
+        onClose();
+        onOpenContact();
+        return;
+      }
+      push(raw, ["Usage: goto <about|contact>"], "error");
+      return;
+    }
+
+    if (cmd === "focus") {
+      const args = parts.slice(1).join(" ").trim().toLowerCase();
+      const proj = PROJECTS.find((p) => p.id.toLowerCase() === args);
+      if (!proj) {
+        push(raw, [`focus: unknown id '${args}'. Run 'projects' to list all.`], "error");
+        return;
+      }
+      if (onFocusProject) {
+        onFocusProject(proj);
+        onClose();
+      } else {
+        push(raw, [`Focused on ${proj.name}.`]);
+      }
+      return;
+    }
+
     // Theme Command Handling
     if (cmd === "theme" || cmd === "themes") {
       const themeArgs = parts.slice(1).map((part) => part.toLowerCase());
@@ -232,19 +418,11 @@ export default function AITerminal({ onClose }: TerminalProps) {
       const targetTheme = themeArgs.find((part) => part !== "-g");
 
       if (!targetTheme) {
-        push(
-          raw,
-          [
-            "Error: Missing theme name.",
-            "",
-            "Usage:",
-            "  theme <theme_name>       — Change terminal theme",
-            "  theme -g <theme_name>    — Change theme everywhere (also accepts: theme <name> -g)",
-            "",
-            `Available themes: ${Object.keys(THEMES).join(", ")}`,
-          ],
-          "error"
-        );
+        setHistory((h) => [
+          ...h,
+          { type: "cmd", text: raw },
+          { type: "themes" },
+        ]);
         return;
       }
 
@@ -253,7 +431,7 @@ export default function AITerminal({ onClose }: TerminalProps) {
           raw,
           [
             `Error: Unknown theme '${targetTheme}'.`,
-            `Available themes: ${Object.keys(THEMES).join(", ")}`,
+            `Run 'theme' to browse all ${THEME_PALETTES.length} themes interactively.`,
           ],
           "error"
         );
@@ -319,37 +497,23 @@ export default function AITerminal({ onClose }: TerminalProps) {
 
       setTimeout(() => {
         try {
-          const question = args.toLowerCase();
-          let response = "";
-
-          if (question.includes("project") || question.includes("work on") || question.includes("built")) {
-            response = `James has worked on ${PROJECTS.length} key projects globally:\n\n1. MSITUBORA - Forest monitoring\n2. AURORA ENERGY - Energy grid optimization\n3. MAILFORGE AI - AI presentation generation`;
-          } else if (question.includes("skill") || question.includes("tech") || question.includes("stack")) {
-            response = `James specializes in 7 core technical areas including Cloud Infrastructure, Data Engineering, Full-Stack Dev, and AI/ML Integration.`;
-          } else if (question.includes("contact") || question.includes("reach")) {
-            response = `Email: jasemwaura@gmail.com\nGitHub: github.com/rawscript\nLinkedIn: linkedin.com/in/jase-mwaura`;
-          } else {
-            response = `James Mwaura is a full-stack, cloud, and data engineer based in Nairobi, Kenya.\n\nType 'help' to explore specific commands.`;
-          }
-
-          const lines = response.split("\n").map((line) => line.trim());
-
+          const lines = answerPortfolioQuestion(args);
           setHistory((h) => [
             ...h.slice(0, -1),
             { type: "output", lines },
           ]);
-        } catch (error) {
+        } catch {
           setHistory((h) => [
             ...h.slice(0, -1),
             {
               type: "error",
-              lines: ["AI service temporarily unavailable."],
+              lines: ["Unable to process query."],
             },
           ]);
         } finally {
           setLoading(false);
         }
-      }, 50);
+      }, 60);
 
       return;
     }
@@ -359,9 +523,67 @@ export default function AITerminal({ onClose }: TerminalProps) {
       [`${cmd}: command not found. Type 'help' for available commands.`],
       "error"
     );
-  }, [input, themeKey]);
+  }, [input, onClose, onFocusProject, onOpenAbout, onOpenContact, onSetDay]);
 
   const handleKey = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.ctrlKey && e.key.toLowerCase() === "l") {
+      e.preventDefault();
+      setHistory([]);
+      return;
+    }
+
+    if (e.key === "Tab") {
+      e.preventDefault();
+      const endsWithSpace = /\s$/.test(input);
+      const trimmed = input.trimStart();
+      const parts = trimmed.split(/\s+/);
+
+      if (parts.length <= 1 && !endsWithSpace) {
+        const prefix = (parts[0] || "").toLowerCase();
+        const matches = ALL_COMMANDS.filter((c) => c.startsWith(prefix));
+        if (matches.length === 1) {
+          setInput(matches[0] + " ");
+        } else if (matches.length > 1) {
+          const common = longestCommonPrefix(matches);
+          if (common.length > prefix.length) {
+            setInput(common);
+          } else {
+            push(input || prefix, [matches.join("   ")]);
+          }
+        }
+        return;
+      }
+
+      const cmd = parts[0].toLowerCase();
+      const argPrefix = endsWithSpace ? "" : (parts[parts.length - 1] || "").toLowerCase();
+
+      let candidates: string[] = [];
+      if (cmd === "project" || cmd === "focus") {
+        candidates = PROJECTS.map((p) => p.id.toLowerCase());
+      } else if (cmd === "theme" || cmd === "themes") {
+        candidates = Object.keys(THEMES);
+      } else if (cmd === "goto") {
+        candidates = ["about", "contact"];
+      }
+
+      if (candidates.length > 0) {
+        const matches = candidates.filter((c) => c.startsWith(argPrefix));
+        const baseParts = endsWithSpace ? parts : parts.slice(0, -1);
+        const base = baseParts.join(" ") + " ";
+        if (matches.length === 1) {
+          setInput(base + matches[0]);
+        } else if (matches.length > 1) {
+          const common = longestCommonPrefix(matches);
+          if (common.length > argPrefix.length) {
+            setInput(base + common);
+          } else {
+            push(input, [matches.slice(0, 12).join("   ") + (matches.length > 12 ? "   …" : "")]);
+          }
+        }
+      }
+      return;
+    }
+
     if (e.key === "Enter") {
       run();
       return;
@@ -380,23 +602,14 @@ export default function AITerminal({ onClose }: TerminalProps) {
     }
   };
 
-  // Syntax highlighting parser for command input
+  // Theme-aware syntax highlighting parser for command input
   const renderHighlightedCommand = (fullText: string) => {
     const words = fullText.split(" ");
-    return words.map((word, idx) => {
-      let color = "#FFFFFF"; // Default white for arguments
-      if (idx === 0) {
-        color = "#3FB950"; // Green for the command itself
-      } else {
-        color = "#FFFFFF";
-      }
-
-      return (
-        <span key={idx} style={{ color }}>
-          {word}{idx < words.length - 1 ? " " : ""}
-        </span>
-      );
-    });
+    return words.map((word, idx) => (
+      <span key={idx} style={{ color: idx === 0 ? activeTheme.primary : activeTheme.text }}>
+        {word}{idx < words.length - 1 ? " " : ""}
+      </span>
+    ));
   };
 
   return (
@@ -428,239 +641,377 @@ export default function AITerminal({ onClose }: TerminalProps) {
           gap: 0,
         }}
       >
-      {/* Terminal Window with Rounded Corners */}
-      <div
-        style={{
-          width: "100%",
-          height: isMobile ? "100%" : "min(540px, 90vh)",
-          maxHeight: "100%",
-          background: activeTheme.bg,
-          border: isMobile ? "none" : `1px solid ${activeTheme.border}`,
-          borderRadius: isMobile ? "0px" : "12px",
-          boxShadow: isMobile ? "none" : "0 32px 96px rgba(0,0,0,0.8)",
-          display: "flex",
-          flexDirection: "column",
-          fontFamily: "'DejaVu Sans Mono', 'Liberation Mono', 'Ubuntu Mono', 'Courier New', monospace",
-          fontSize: isMobile ? 12 : 13,
-          overflow: "hidden",
-        }}
-      >
-        {/* Title bar */}
+        {/* Terminal Window with Rounded Corners */}
         <div
           style={{
-            display: "flex",
-            alignItems: "center",
-            gap: 8,
-            padding: "10px 16px",
-            background: activeTheme.header,
-            borderBottom: `1px solid ${activeTheme.border}`,
-            userSelect: "none",
-          }}
-        >
-          <div style={{ display: "flex", gap: 6 }}>
-            <button
-              onClick={onClose}
-              style={{
-                width: 12,
-                height: 12,
-                borderRadius: "50%",
-                background: "#FF5F57",
-                border: "none",
-                cursor: "pointer",
-              }}
-            />
-            <div style={{ width: 12, height: 12, borderRadius: "50%", background: "#FEBC2E" }} />
-            <div style={{ width: 12, height: 12, borderRadius: "50%", background: "#28C840" }} />
-          </div>
-          <span
-            style={{
-              flex: 1,
-              textAlign: "center",
-              color: "#8B949E",
-              fontSize: 12,
-              letterSpacing: "0.05em",
-            }}
-          >
-            jm — portfolio terminal
-          </span>
-        </div>
-
-        {leavingProject && (
-          <div role="status" style={{ padding: "8px 14px", background: activeTheme.primary, color: activeTheme.bg, fontSize: isMobile ? 11 : 12, fontWeight: 700 }}>
-            Leaving this portfolio for {leavingProject.name}… opening in a new tab.
-          </div>
-        )}
-
-        {/* Output area */}
-        <div
-          style={{
-            flex: 1,
-            overflowY: "auto",
-            overflowX: "hidden",
-            padding: isMobile ? "10px 12px" : "16px 20px",
-            lineHeight: "1.6",
-            wordBreak: "break-word",
-            whiteSpace: "pre-wrap",
-          }}
-          onClick={() => inputRef.current?.focus()}
-        >
-          {history.map((block, bi) => {
-            if (block.type === "banner") {
-              return (
-                <div key={bi} style={{ color: activeTheme.primary, marginBottom: 8, overflowX: "auto", whiteSpace: "pre" }}>
-                  {block.lines!.map((l, li) => (
-                    <div key={li}>{l || "\u00A0"}</div>
-                  ))}
-                </div>
-              );
-            }
-            if (block.type === "cmd") {
-              return (
-                <div key={bi} style={{ marginTop: 6 }}>
-                  <span style={{ color: activeTheme.primary }}>jm</span>
-                  <span style={{ color: "#8B949E" }}>@portfolio</span>
-                  <span style={{ color: activeTheme.text }}>:~$ </span>
-                  {renderHighlightedCommand(block.text || "")}
-                </div>
-              );
-            }
-            if (block.type === "loading") {
-              return (
-                <div key={bi} style={{ marginTop: 2 }}>
-                  <BlinkCursor color={activeTheme.primary} />
-                </div>
-              );
-            }
-            if (block.type === "projects") {
-              return (
-                <div key={bi} style={{ marginTop: 8, display: "grid", gap: 7 }}>
-                  <div style={{ color: activeTheme.text }}>Select a project to visit its website in a new tab:</div>
-                  {PROJECTS.map((project) => (
-                    <a
-                      key={project.id}
-                      href={project.link}
-                      target="_blank"
-                      rel="noreferrer"
-                      onClick={(event) => { event.preventDefault(); openProject(project); }}
-                      style={{
-                        display: "block", textAlign: "left", color: activeTheme.primary, background: activeTheme.header,
-                        border: `1px solid ${activeTheme.border}`, borderRadius: 6, padding: "8px 10px",
-                        cursor: "pointer", font: "inherit", fontSize: "inherit", textDecoration: "none",
-                      }}
-                    >
-                      <strong>{project.name}</strong> <span style={{ color: activeTheme.text }}>— {project.link}</span>
-                    </a>
-                  ))}
-                </div>
-              );
-            }
-            if (block.type === "project" && block.project) {
-              const project = block.project;
-              return (
-                <div key={bi} style={{ color: activeTheme.text, marginTop: 6, lineHeight: 1.55 }}>
-                  <div style={{ color: activeTheme.primary, fontWeight: 700 }}>{project.name} — {project.type}</div>
-                  <div>Region   {project.region}</div>
-                  <div>Year     {project.year}</div>
-                  <div>Stack    {project.stack.join(" · ")}</div>
-                  <div>Impact   {project.impact}</div>
-                  <div style={{ marginTop: 6 }}>{project.description}</div>
-                  <a href={project.link} target="_blank" rel="noreferrer" onClick={(event) => { event.preventDefault(); openProject(project); }} style={{ display: "inline-block", marginTop: 8, color: activeTheme.primary, background: "transparent", border: `1px solid ${activeTheme.primary}`, borderRadius: 6, padding: "6px 9px", cursor: "pointer", font: "inherit", fontSize: "inherit", textDecoration: "none" }}>
-                    Visit project ↗ {project.link}
-                  </a>
-                </div>
-              );
-            }
-            if (block.type === "error") {
-              return (
-                <div key={bi} style={{ color: "#F85149", marginTop: 2 }}>
-                  {block.lines!.map((l, li) => (
-                    <div key={li}>{l || "\u00A0"}</div>
-                  ))}
-                </div>
-              );
-            }
-            // Default output
-            return (
-              <div key={bi} style={{ color: activeTheme.text, marginTop: 2 }}>
-                {block.lines!.map((l, li) => (
-                  <div key={li}>{l || "\u00A0"}</div>
-                ))}
-              </div>
-            );
-          })}
-          <div ref={bottomRef} />
-        </div>
-
-        {/* Input row */}
-        <div
-          style={{
-            borderTop: `1px solid ${activeTheme.border}`,
-            padding: isMobile ? "8px 12px" : "10px 20px",
-            display: "flex",
-            alignItems: "center",
+            width: "100%",
+            height: isMobile ? "100%" : "min(560px, 90vh)",
+            maxHeight: "100%",
             background: activeTheme.bg,
+            border: isMobile ? "none" : `1px solid ${activeTheme.border}`,
+            borderRadius: isMobile ? "0px" : "12px",
+            boxShadow: isMobile ? "none" : "0 32px 96px rgba(0,0,0,0.8)",
+            display: "flex",
+            flexDirection: "column",
+            fontFamily: "'DejaVu Sans Mono', 'Liberation Mono', 'Ubuntu Mono', 'Courier New', monospace",
+            fontSize: isMobile ? 12 : 13,
+            overflow: "hidden",
           }}
         >
-          {!isMobile && (
-            <>
-              <span style={{ color: activeTheme.primary, fontSize: 13, whiteSpace: "nowrap" }}>
-                jm
-              </span>
-              <span style={{ color: "#8B949E", fontSize: 13 }}>
-                @portfolio
-              </span>
-            </>
-          )}
-          <span
+          {/* Title bar */}
+          <div
             style={{
-              color: isMobile ? activeTheme.primary : activeTheme.text,
-              fontSize: isMobile ? 12 : 13,
-              marginRight: 6,
+              display: "flex",
+              alignItems: "center",
+              gap: 8,
+              padding: "10px 16px",
+              background: activeTheme.header,
+              borderBottom: `1px solid ${activeTheme.border}`,
+              userSelect: "none",
             }}
           >
-            {isMobile ? "$ " : ":~$"}
-          </span>
-          <div style={{ position: "relative", flex: 1, minWidth: 0, height: 20, overflow: "hidden" }}>
-            <div
-              aria-hidden="true"
+            <div style={{ display: "flex", gap: 6 }}>
+              <button
+                onClick={onClose}
+                aria-label="Close terminal"
+                style={{
+                  width: 12,
+                  height: 12,
+                  borderRadius: "50%",
+                  background: "#FF5F57",
+                  border: "none",
+                  cursor: "pointer",
+                }}
+              />
+              <div style={{ width: 12, height: 12, borderRadius: "50%", background: "#FEBC2E" }} />
+              <div style={{ width: 12, height: 12, borderRadius: "50%", background: "#28C840" }} />
+            </div>
+            <span
               style={{
-                position: "absolute",
-                inset: 0,
-                overflow: "hidden",
-                whiteSpace: "pre",
-                fontSize: isMobile ? 12 : 13,
-                pointerEvents: "none",
+                flex: 1,
+                textAlign: "center",
+                color: "#8B949E",
+                fontSize: 12,
+                letterSpacing: "0.05em",
               }}
             >
-              {renderHighlightedCommand(input)}
+              jm — portfolio terminal ({themeKey})
+            </span>
+          </div>
+
+          {leavingProject && (
+            <div role="status" style={{ padding: "8px 14px", background: activeTheme.primary, color: activeTheme.bg, fontSize: isMobile ? 11 : 12, fontWeight: 700 }}>
+              Leaving this portfolio for {leavingProject.name}… opening in a new tab.
             </div>
-            <input
-              ref={inputRef}
-              value={input}
-              onChange={(e) => setInput(e.target.value)}
-              onKeyDown={handleKey}
-              disabled={loading}
-              autoComplete="off"
-              spellCheck={false}
+          )}
+
+          {/* Output area */}
+          <div
+            style={{
+              flex: 1,
+              overflowY: "auto",
+              overflowX: "hidden",
+              padding: isMobile ? "10px 12px" : "16px 20px",
+              lineHeight: "1.6",
+              wordBreak: "break-word",
+              whiteSpace: "pre-wrap",
+            }}
+            onClick={() => inputRef.current?.focus()}
+          >
+            {history.map((block, bi) => {
+              if (block.type === "banner") {
+                return (
+                  <div key={bi} style={{ color: activeTheme.primary, marginBottom: 8, overflowX: "auto", whiteSpace: "pre" }}>
+                    {block.lines!.map((l, li) => (
+                      <div key={li}>{l || "\u00A0"}</div>
+                    ))}
+                  </div>
+                );
+              }
+              if (block.type === "cmd") {
+                return (
+                  <div key={bi} style={{ marginTop: 6 }}>
+                    <span style={{ color: activeTheme.primary }}>jm</span>
+                    <span style={{ color: "#8B949E" }}>@portfolio</span>
+                    <span style={{ color: activeTheme.text }}>:~$ </span>
+                    {renderHighlightedCommand(block.text || "")}
+                  </div>
+                );
+              }
+              if (block.type === "loading") {
+                return (
+                  <div key={bi} style={{ marginTop: 2 }}>
+                    <BlinkCursor color={activeTheme.primary} />
+                  </div>
+                );
+              }
+              if (block.type === "themes") {
+                return (
+                  <div key={bi} style={{ marginTop: 8 }}>
+                    <div style={{ color: activeTheme.text, marginBottom: 8 }}>
+                      Select a theme ({THEME_PALETTES.length} palettes) — or run <span style={{ color: activeTheme.primary }}>theme -g &lt;name&gt;</span> to apply globally:
+                    </div>
+                    <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+                      {THEME_PALETTES.map(([name, bg, text, primary, border]) => {
+                        const isActive = name === themeKey;
+                        return (
+                          <button
+                            key={name}
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              run(`theme ${name}`);
+                            }}
+                            style={{
+                              display: "inline-flex",
+                              alignItems: "center",
+                              gap: 6,
+                              background: bg,
+                              color: text,
+                              border: `1px solid ${isActive ? primary : border}`,
+                              boxShadow: isActive ? `0 0 0 1px ${primary}` : "none",
+                              borderRadius: 5,
+                              padding: "4px 8px",
+                              fontSize: 11,
+                              fontFamily: "inherit",
+                              cursor: "pointer",
+                            }}
+                          >
+                            <span
+                              style={{
+                                width: 8,
+                                height: 8,
+                                borderRadius: "50%",
+                                background: primary,
+                                flexShrink: 0,
+                              }}
+                            />
+                            {name}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                );
+              }
+              if (block.type === "projects") {
+                return (
+                  <div key={bi} style={{ marginTop: 8, display: "grid", gap: 7 }}>
+                    <div style={{ color: activeTheme.text }}>Select a project to visit its website, or focus it on the 3D globe:</div>
+                    {PROJECTS.map((project) => (
+                      <div
+                        key={project.id}
+                        style={{
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "space-between",
+                          gap: 8,
+                          background: activeTheme.header,
+                          border: `1px solid ${activeTheme.border}`,
+                          borderRadius: 6,
+                          padding: "8px 10px",
+                        }}
+                      >
+                        <a
+                          href={project.link}
+                          target="_blank"
+                          rel="noreferrer"
+                          onClick={(event) => { event.preventDefault(); openProject(project); }}
+                          style={{
+                            color: activeTheme.primary,
+                            cursor: "pointer",
+                            font: "inherit",
+                            fontSize: "inherit",
+                            textDecoration: "none",
+                            overflow: "hidden",
+                            textOverflow: "ellipsis",
+                            whiteSpace: "nowrap",
+                          }}
+                        >
+                          <strong>{project.name}</strong> <span style={{ color: activeTheme.text }}>— {project.region}</span>
+                        </a>
+                        {onFocusProject && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              run(`focus ${project.id}`);
+                            }}
+                            style={{
+                              flexShrink: 0,
+                              background: "transparent",
+                              border: `1px solid ${activeTheme.border}`,
+                              color: activeTheme.text,
+                              borderRadius: 4,
+                              padding: "2px 8px",
+                              fontSize: 10,
+                              fontFamily: "inherit",
+                              cursor: "pointer",
+                            }}
+                          >
+                            GLOBE ↗
+                          </button>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                );
+              }
+              if (block.type === "project" && block.project) {
+                const project = block.project;
+                return (
+                  <div key={bi} style={{ color: activeTheme.text, marginTop: 6, lineHeight: 1.55 }}>
+                    <div style={{ color: activeTheme.primary, fontWeight: 700 }}>{project.name} — {project.type}</div>
+                    <div>Region   {project.region}</div>
+                    <div>Year     {project.year}</div>
+                    <div>Stack    {project.stack.join(" · ")}</div>
+                    <div>Impact   {project.impact}</div>
+                    <div style={{ marginTop: 6 }}>{project.description}</div>
+                    <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginTop: 8 }}>
+                      <a href={project.link} target="_blank" rel="noreferrer" onClick={(event) => { event.preventDefault(); openProject(project); }} style={{ display: "inline-block", color: activeTheme.primary, background: "transparent", border: `1px solid ${activeTheme.primary}`, borderRadius: 6, padding: "6px 9px", cursor: "pointer", font: "inherit", fontSize: "inherit", textDecoration: "none" }}>
+                        Visit project ↗ {project.link}
+                      </a>
+                      {onFocusProject && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            run(`focus ${project.id}`);
+                          }}
+                          style={{ display: "inline-block", color: activeTheme.text, background: "transparent", border: `1px solid ${activeTheme.border}`, borderRadius: 6, padding: "6px 9px", cursor: "pointer", font: "inherit", fontSize: "inherit" }}
+                        >
+                          Focus on globe
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              }
+              if (block.type === "error") {
+                return (
+                  <div key={bi} style={{ color: "#F85149", marginTop: 2 }}>
+                    {block.lines!.map((l, li) => (
+                      <div key={li}>{l || "\u00A0"}</div>
+                    ))}
+                  </div>
+                );
+              }
+              // Default output
+              return (
+                <div key={bi} style={{ color: activeTheme.text, marginTop: 2 }}>
+                  {block.lines!.map((l, li) => (
+                    <div key={li}>{l || "\u00A0"}</div>
+                  ))}
+                </div>
+              );
+            })}
+            <div ref={bottomRef} />
+          </div>
+
+          {/* Quick command chips */}
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: 6,
+              padding: isMobile ? "6px 12px" : "6px 20px",
+              borderTop: `1px solid ${activeTheme.border}`,
+              background: activeTheme.header,
+              overflowX: "auto",
+            }}
+          >
+            {QUICK_CHIPS.map((chip) => (
+              <button
+                key={chip}
+                type="button"
+                onClick={() => run(chip)}
+                style={{
+                  background: activeTheme.bg,
+                  color: activeTheme.text,
+                  border: `1px solid ${activeTheme.border}`,
+                  borderRadius: 4,
+                  padding: "2px 8px",
+                  fontSize: 10,
+                  fontFamily: "inherit",
+                  cursor: "pointer",
+                  whiteSpace: "nowrap",
+                }}
+              >
+                {chip}
+              </button>
+            ))}
+          </div>
+
+          {/* Input row */}
+          <div
+            style={{
+              borderTop: `1px solid ${activeTheme.border}`,
+              padding: isMobile ? "8px 12px" : "10px 20px",
+              display: "flex",
+              alignItems: "center",
+              background: activeTheme.bg,
+            }}
+          >
+            {!isMobile && (
+              <>
+                <span style={{ color: activeTheme.primary, fontSize: 13, whiteSpace: "nowrap" }}>
+                  jm
+                </span>
+                <span style={{ color: "#8B949E", fontSize: 13 }}>
+                  @portfolio
+                </span>
+              </>
+            )}
+            <span
               style={{
-                position: "absolute",
-                inset: 0,
-                width: "100%",
-                height: "100%",
-                boxSizing: "border-box",
-                padding: 0,
-                background: "none",
-                border: "none",
-                outline: "none",
-                color: "transparent",
-                WebkitTextFillColor: "transparent",
+                color: isMobile ? activeTheme.primary : activeTheme.text,
                 fontSize: isMobile ? 12 : 13,
-                caretColor: activeTheme.primary,
+                marginRight: 6,
               }}
-            />
+            >
+              {isMobile ? "$ " : ":~$"}
+            </span>
+            <div style={{ position: "relative", flex: 1, minWidth: 0, height: 20, overflow: "hidden" }}>
+              <div
+                aria-hidden="true"
+                style={{
+                  position: "absolute",
+                  inset: 0,
+                  overflow: "hidden",
+                  whiteSpace: "pre",
+                  fontSize: isMobile ? 12 : 13,
+                  pointerEvents: "none",
+                }}
+              >
+                {renderHighlightedCommand(input)}
+              </div>
+              <input
+                ref={inputRef}
+                value={input}
+                onChange={(e) => setInput(e.target.value)}
+                onKeyDown={handleKey}
+                disabled={loading}
+                autoComplete="off"
+                spellCheck={false}
+                style={{
+                  position: "absolute",
+                  inset: 0,
+                  width: "100%",
+                  height: "100%",
+                  boxSizing: "border-box",
+                  padding: 0,
+                  background: "none",
+                  border: "none",
+                  outline: "none",
+                  color: "transparent",
+                  WebkitTextFillColor: "transparent",
+                  fontSize: isMobile ? 12 : 13,
+                  caretColor: activeTheme.primary,
+                }}
+              />
+            </div>
           </div>
         </div>
-      </div>
       </div>
     </div>
   );
