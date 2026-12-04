@@ -412,8 +412,9 @@ export default function About() {
 
               <div style={{ marginTop: isMobile ? 16 : 20 }}>
                 <motion.a
-                  href="/resume.pdf"
-                  download
+                  href="https://docs.google.com/document/d/1_eIjw06N22s9ItJhmEZSk5qDCKg8pSS1/export?format=pdf"
+                  target="_blank"
+                  rel="noopener noreferrer"
                   className="inline-flex items-center gap-2 border-2 border-black hover:bg-black hover:text-white transition-colors"
                   style={{
                     fontFamily: "'IBM Plex Mono', monospace",

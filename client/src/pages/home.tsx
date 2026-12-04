@@ -11,11 +11,6 @@ import { Sun, Moon } from "lucide-react";
 type Project = (typeof PROJECTS)[number];
 
 const THEME_OVERRIDE_KEY = "portfolio-globe-theme-override";
-const GEOLOCATION_OPTIONS: PositionOptions = {
-  enableHighAccuracy: false,
-  timeout: 10_000,
-  maximumAge: 86_400_000,
-};
 
 interface SolarLocation {
   latitude: number;
@@ -66,7 +61,6 @@ export default function Home() {
   const [showTerminal, setShowTerminal] = useState(false);
   const [showContact, setShowContact] = useState(false);
   const [isDay, setIsDay] = useState(getInitialTheme);
-  const [solarLocation, setSolarLocation] = useState<SolarLocation>(getApproximateSolarLocation);
   const [hasThemeOverride, setHasThemeOverride] = useState(hasSavedThemeOverride);
   const searchInputRef = useRef<HTMLInputElement>(null);
 
@@ -110,23 +104,11 @@ export default function Home() {
   useEffect(() => {
     if (hasThemeOverride) return;
 
-    if (!navigator.geolocation) return;
-
-    navigator.geolocation.getCurrentPosition(
-      ({ coords }) => setSolarLocation({ latitude: coords.latitude, longitude: coords.longitude }),
-      () => undefined,
-      GEOLOCATION_OPTIONS,
-    );
-  }, [hasThemeOverride]);
-
-  useEffect(() => {
-    if (hasThemeOverride) return;
-
-    const updateAutomaticTheme = () => setIsDay(isSeasonalDaylight(solarLocation));
+    const updateAutomaticTheme = () => setIsDay(isSeasonalDaylight(getApproximateSolarLocation()));
     updateAutomaticTheme();
     const timer = window.setInterval(updateAutomaticTheme, 60_000);
     return () => window.clearInterval(timer);
-  }, [hasThemeOverride, solarLocation]);
+  }, [hasThemeOverride]);
 
   const toggleTheme = () => {
     setIsDay((current) => {
