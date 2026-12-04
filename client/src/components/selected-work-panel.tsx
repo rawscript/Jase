@@ -18,6 +18,9 @@ const PROOF_METRICS = [
   { label: "UPTIME", value: "99.95%" },
 ];
 
+const RESUME_URL =
+  "https://docs.google.com/document/d/1_eIjw06N22s9ItJhmEZSk5qDCKg8pSS1/export?format=pdf";
+
 export default function SelectedWorkPanel({
   projects = PROJECTS,
   activeProject,
@@ -25,7 +28,7 @@ export default function SelectedWorkPanel({
   isDay,
   isMobile,
 }: SelectedWorkPanelProps) {
-  const [collapsed, setCollapsed] = useState(false);
+  const [collapsed, setCollapsed] = useState(isMobile);
   const [showAll, setShowAll] = useState(false);
 
   const glassBg = isDay ? "rgba(255, 255, 255, 0.82)" : "rgba(15, 23, 42, 0.80)";
@@ -67,10 +70,26 @@ export default function SelectedWorkPanel({
           <span style={{ fontSize: 9, letterSpacing: "0.16em", color: textPrimary, fontWeight: 600 }}>
             SELECTED WORK · {projects.length} OUTCOMES
           </span>
-          <button
-            type="button"
-            onClick={() => setCollapsed((c) => !c)}
-            aria-label={collapsed ? "Expand selected work" : "Collapse selected work"}
+          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+            <a
+              href={RESUME_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              style={{
+                fontSize: 8.5,
+                letterSpacing: "0.14em",
+                color: textPrimary,
+                border: `1px solid ${border}`,
+                padding: "2px 6px",
+                textDecoration: "none",
+              }}
+            >
+              RESUME ↗
+            </a>
+            <button
+              type="button"
+              onClick={() => setCollapsed((c) => !c)}
+              aria-label={collapsed ? "Expand selected work" : "Collapse selected work"}
             style={{
               background: "none",
               border: "none",
@@ -83,6 +102,7 @@ export default function SelectedWorkPanel({
           >
             {collapsed ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
           </button>
+          </div>
         </div>
 
         {!collapsed && (
@@ -174,9 +194,27 @@ export default function SelectedWorkPanel({
             </div>
           )}
         </div>
-        <button
-          type="button"
-          onClick={() => setCollapsed((c) => !c)}
+        <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+          <a
+            href={RESUME_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="micro-btn"
+            style={{
+              fontSize: 8.5,
+              letterSpacing: "0.14em",
+              color: textPrimary,
+              border: `1px solid ${border}`,
+              padding: "4px 8px",
+              textDecoration: "none",
+              whiteSpace: "nowrap",
+            }}
+          >
+            RESUME ↗
+          </a>
+          <button
+            type="button"
+            onClick={() => setCollapsed((c) => !c)}
           aria-label={collapsed ? "Expand selected work" : "Collapse selected work"}
           title={collapsed ? "Expand" : "Collapse"}
           style={{
@@ -192,6 +230,7 @@ export default function SelectedWorkPanel({
         >
           {collapsed ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
         </button>
+        </div>
       </div>
 
       {/* Project list */}

@@ -643,6 +643,9 @@ export default function AITerminal({
       >
         {/* Terminal Window with Rounded Corners */}
         <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Portfolio terminal"
           style={{
             width: "100%",
             height: isMobile ? "100%" : "min(560px, 90vh)",

@@ -52,6 +52,9 @@ export default function ProjectPanel({
       `}</style>
 
       <div
+        role="dialog"
+        aria-modal="true"
+        aria-label={project.name}
         style={{
           position: "fixed",
           top: 0,

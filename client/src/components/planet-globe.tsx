@@ -299,6 +299,8 @@ function GlobeScene({
   onSelectProject,
   hoveredProject,
   onHoverProject,
+  flyTargetRef,
+  controlsRef,
 }: {
   isDay: boolean;
   projects: Project[];
@@ -306,16 +308,52 @@ function GlobeScene({
   onSelectProject: (project: Project | null) => void;
   hoveredProject: Project | null;
   onHoverProject: (project: Project | null) => void;
+  flyTargetRef: React.MutableRefObject<Project | null>;
+  controlsRef: React.RefObject<any>;
 }) {
   const globeRef = useRef<THREE.Group>(null!);
   const occluderRef = useRef<THREE.Mesh>(null!);
   const spinSpeedRef = useRef(0.09);
 
-  useFrame((_, delta) => {
+  useEffect(() => {
+    if (activeProject) {
+      flyTargetRef.current = activeProject;
+    } else {
+      flyTargetRef.current = null;
+    }
+  }, [activeProject, flyTargetRef]);
+
+  useFrame(({ camera }, delta) => {
     const dt = Math.min(delta, 0.05);
     const targetSpeed = !activeProject && !hoveredProject ? 0.09 : 0;
     spinSpeedRef.current = THREE.MathUtils.lerp(spinSpeedRef.current, targetSpeed, Math.min(1, dt * 6));
     globeRef.current.rotation.y += dt * spinSpeedRef.current;
+
+    const flyTarget = flyTargetRef.current;
+    if (flyTarget && globeRef.current) {
+      const localDir = projectPosition(flyTarget, 1);
+      const worldDir = localDir.clone().applyQuaternion(globeRef.current.quaternion).normalize();
+      const targetAzimuth = Math.atan2(worldDir.x, worldDir.z);
+      const curAzimuth = Math.atan2(camera.position.x, camera.position.z);
+
+      let diff = targetAzimuth - curAzimuth;
+      while (diff > Math.PI) diff -= Math.PI * 2;
+      while (diff < -Math.PI) diff += Math.PI * 2;
+
+      if (Math.abs(diff) < 0.01) {
+        flyTargetRef.current = null;
+      } else {
+        const nextAzimuth = curAzimuth + diff * Math.min(1, dt * 5);
+        const r = camera.position.length();
+        const polar = Math.PI * 0.4;
+        camera.position.set(
+          r * Math.sin(polar) * Math.sin(nextAzimuth),
+          r * Math.cos(polar),
+          r * Math.sin(polar) * Math.cos(nextAzimuth),
+        );
+        controlsRef.current?.update();
+      }
+    }
   });
 
   return (
@@ -559,6 +597,7 @@ export default function PlanetGlobe({
   const [hoveredProject, setHoveredProject] = useState<Project | null>(null);
   const [isMobile, setIsMobile] = useState(() => window.innerWidth <= 768);
   const controlsRef = useRef<any>(null);
+  const flyTargetRef = useRef<Project | null>(null);
 
   const visibleProjects = selectedCategory
     ? PROJECTS.filter((p) => p.type === selectedCategory)
@@ -629,6 +668,8 @@ export default function PlanetGlobe({
             onSelectProject={onSelectProject}
             hoveredProject={hoveredProject}
             onHoverProject={setHoveredProject}
+            flyTargetRef={flyTargetRef}
+            controlsRef={controlsRef}
           />
         </Suspense>
         <OrbitControls
@@ -644,10 +685,13 @@ export default function PlanetGlobe({
           enabled={!isContactOpen}
           minPolarAngle={Math.PI * 0.4}
           maxPolarAngle={Math.PI * 0.4}
+          onStart={() => {
+            flyTargetRef.current = null;
+          }}
         />
       </Canvas>
 
-      {!isContactOpen && (
+      {!isContactOpen && !isMobile && (
         <ZoomControls
           isDay={isDay}
           isMobile={isMobile}
