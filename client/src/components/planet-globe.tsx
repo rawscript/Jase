@@ -294,12 +294,14 @@ function ProjectFlag({
 
 function GlobeScene({
   isDay,
+  projects,
   activeProject,
   onSelectProject,
   hoveredProject,
   onHoverProject,
 }: {
   isDay: boolean;
+  projects: Project[];
   activeProject: Project | null;
   onSelectProject: (project: Project | null) => void;
   hoveredProject: Project | null;
@@ -325,7 +327,7 @@ function GlobeScene({
         <meshBasicMaterial colorWrite={false} />
       </mesh>
       <DotGlobe isDay={isDay} />
-      {PROJECTS.map((project, index) => (
+      {projects.map((project, index) => (
         <ProjectFlag
           key={project.id}
           project={project}
@@ -526,6 +528,7 @@ function ZoomControls({
 interface PlanetGlobeProps {
   activeProject: Project | null;
   onSelectProject: (project: Project | null) => void;
+  selectedCategory?: string | null;
   isContactOpen?: boolean;
   isDay: boolean;
 }
@@ -533,12 +536,36 @@ interface PlanetGlobeProps {
 export default function PlanetGlobe({
   activeProject,
   onSelectProject,
+  selectedCategory = null,
   isContactOpen = false,
   isDay,
 }: PlanetGlobeProps) {
   const [hoveredProject, setHoveredProject] = useState<Project | null>(null);
   const [isMobile, setIsMobile] = useState(() => window.innerWidth <= 768);
   const controlsRef = useRef<any>(null);
+
+  const visibleProjects = selectedCategory
+    ? PROJECTS.filter((p) => p.type === selectedCategory)
+    : PROJECTS;
+
+  const tourList = visibleProjects.some((p) => p.id === activeProject?.id)
+    ? visibleProjects
+    : PROJECTS;
+  const activeIndex = activeProject
+    ? tourList.findIndex((p) => p.id === activeProject.id)
+    : -1;
+
+  const handlePrevProject = () => {
+    if (tourList.length === 0) return;
+    const prevIdx = (activeIndex - 1 + tourList.length) % tourList.length;
+    onSelectProject(tourList[prevIdx]);
+  };
+
+  const handleNextProject = () => {
+    if (tourList.length === 0) return;
+    const nextIdx = (activeIndex + 1) % tourList.length;
+    onSelectProject(tourList[nextIdx]);
+  };
 
   useEffect(() => {
     const updateViewport = () => setIsMobile(window.innerWidth <= 768);
@@ -579,6 +606,7 @@ export default function PlanetGlobe({
           {!isDay && <StarConstellations />}
           <GlobeScene
             isDay={isDay}
+            projects={visibleProjects}
             activeProject={activeProject}
             onSelectProject={onSelectProject}
             hoveredProject={hoveredProject}
@@ -638,7 +666,33 @@ export default function PlanetGlobe({
         </div>
       )}
 
-      {activeProject && <ProjectPanel project={activeProject} onClose={() => onSelectProject(null)} isDay={isDay} />}
+      {activeProject && !isContactOpen && !isMobile && (
+        <div
+          className="micro-pop-in"
+          style={{
+            position: "absolute", bottom: 38, left: "50%", transform: "translateX(-50%)", zIndex: 20,
+            pointerEvents: "none", whiteSpace: "nowrap", textAlign: "center", fontFamily: "'IBM Plex Mono', monospace",
+            fontSize: 10, letterSpacing: "0.14em", color: isDay ? "#475569" : "#CBD5E1",
+            background: isDay ? "rgba(255,255,255,0.78)" : "rgba(15,23,42,0.78)",
+            backdropFilter: "blur(10px)", WebkitBackdropFilter: "blur(10px)",
+            border: `1px solid ${isDay ? "#E2E8F0" : "#334155"}`, padding: "6px 14px",
+          }}
+        >
+          {Math.abs(activeProject.lat).toFixed(2)}°{activeProject.lat >= 0 ? "N" : "S"} · {Math.abs(activeProject.lng).toFixed(2)}°{activeProject.lng >= 0 ? "E" : "W"} · {activeProject.region.toUpperCase()}
+        </div>
+      )}
+
+      {activeProject && (
+        <ProjectPanel
+          project={activeProject}
+          onClose={() => onSelectProject(null)}
+          onPrev={handlePrevProject}
+          onNext={handleNextProject}
+          currentIndex={activeIndex}
+          totalCount={tourList.length}
+          isDay={isDay}
+        />
+      )}
     </div>
   );
 }

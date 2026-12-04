@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import PortfolioMap from "@/components/planet-globe";
 import Navigation from "@/components/navigation";
 import AITerminal from "@/components/ai-terminal";
@@ -60,11 +60,13 @@ function hasSavedThemeOverride() {
 
 export default function Home() {
   const [activeProject, setActiveProject] = useState<Project | null>(null);
+  const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
   const [showTerminal, setShowTerminal] = useState(false);
   const [showContact, setShowContact] = useState(false);
   const [isDay, setIsDay] = useState(getInitialTheme);
   const [solarLocation, setSolarLocation] = useState<SolarLocation>(getApproximateSolarLocation);
   const [hasThemeOverride, setHasThemeOverride] = useState(hasSavedThemeOverride);
+  const searchInputRef = useRef<HTMLInputElement>(null);
 
   const [isMobile, setIsMobile] = useState(false);
   useEffect(() => {
@@ -73,6 +75,35 @@ export default function Home() {
     window.addEventListener("resize", checkMobile);
     return () => window.removeEventListener("resize", checkMobile);
   }, []);
+
+  useEffect(() => {
+    const handleGlobalKey = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const isTyping =
+        target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable);
+
+      if (e.key === "Escape") {
+        if (showTerminal) {
+          setShowTerminal(false);
+        } else if (showContact) {
+          setShowContact(false);
+        }
+        return;
+      }
+
+      if (isTyping) return;
+
+      if (e.key === "/") {
+        e.preventDefault();
+        searchInputRef.current?.focus();
+      } else if (e.key === "`") {
+        e.preventDefault();
+        setShowTerminal((prev) => !prev);
+      }
+    };
+    window.addEventListener("keydown", handleGlobalKey);
+    return () => window.removeEventListener("keydown", handleGlobalKey);
+  }, [showTerminal, showContact]);
 
   useEffect(() => {
     if (hasThemeOverride) return;
@@ -119,6 +150,7 @@ export default function Home() {
       <PortfolioMap
         activeProject={activeProject}
         onSelectProject={setActiveProject}
+        selectedCategory={selectedCategory}
         isContactOpen={showContact || showTerminal}
         isDay={isDay}
       />
@@ -135,13 +167,25 @@ export default function Home() {
           pointerEvents: "auto",
         }}
       >
-        <MapSearch activeProject={activeProject} onSelectProject={setActiveProject} />
+        <MapSearch
+          activeProject={activeProject}
+          onSelectProject={setActiveProject}
+          inputRef={searchInputRef}
+          isDay={isDay}
+        />
       </div>
 
       {/* Floating navigation overlay */}
       <Navigation
         onOpenTerminal={() => setShowTerminal(true)}
         onOpenContact={() => setShowContact(true)}
+        selectedCategory={selectedCategory}
+        onSelectCategory={(cat) => {
+          setSelectedCategory(cat);
+          if (cat && activeProject && activeProject.type !== cat) {
+            setActiveProject(null);
+          }
+        }}
         isDay={isDay}
       />
 
