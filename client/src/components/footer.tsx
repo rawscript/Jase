@@ -19,7 +19,7 @@ const pageMessages = {
   },
   home: {
     title: "James Mwaura",
-    description: "Geo Spatial Data and Cloud Engineer",
+    description: "Geospatial Data and Cloud Engineer",
   },
 };
 

@@ -5,6 +5,7 @@ import Navigation from "@/components/navigation";
 import AITerminal from "@/components/ai-terminal";
 import ContactScreen from "@/components/contact-section";
 import MapSearch from "@/components/map-search";
+import SelectedWorkPanel from "@/components/selected-work-panel";
 import { PROJECTS } from "@/lib/world-data";
 import { Sun, Moon } from "lucide-react";
 
@@ -172,6 +173,20 @@ export default function Home() {
         }}
         isDay={isDay}
       />
+
+      {!activeProject && !showTerminal && !showContact && (
+        <SelectedWorkPanel
+          projects={
+            selectedCategory
+              ? PROJECTS.filter((p) => p.type === selectedCategory)
+              : PROJECTS
+          }
+          activeProject={activeProject}
+          onSelectProject={setActiveProject}
+          isDay={isDay}
+          isMobile={isMobile}
+        />
+      )}
 
       <button
         type="button"

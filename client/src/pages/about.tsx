@@ -135,6 +135,8 @@ export default function About() {
           {/* Left: Back */}
           <a
             href="/"
+            aria-label="Back to home"
+            title="Back to home"
             className="text-gray-500 hover:text-black transition-colors"
             style={{
               color: "var(--global-theme-text, #6B7280)",
@@ -352,7 +354,7 @@ export default function About() {
                 }}
               >
                 <p>
-                  I'm a passionate <strong>Geo Spatial Data Engineer</strong> and{" "}
+                  I'm a passionate <strong>Geospatial Data Engineer</strong> and{" "}
                   <strong>Cloud Systems Architect</strong> with a deep fascination for
                   bridging the gap between complex data infrastructure and meaningful user
                   experiences.
@@ -401,11 +403,13 @@ export default function About() {
                     href={s.href}
                     target="_blank"
                     rel="noopener noreferrer"
+                    aria-label={s.label}
+                    title={s.label}
                     className="text-gray-500 hover:text-black transition-colors"
                     whileHover={{ scale: 1.1 }}
                     whileTap={{ scale: 0.95 }}
                   >
-                    <s.icon size={isMobile ? 20 : 24} />
+                    <s.icon size={isMobile ? 20 : 24} aria-hidden="true" />
                   </motion.a>
                 ))}
               </div>

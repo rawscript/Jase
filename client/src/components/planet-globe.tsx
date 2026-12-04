@@ -1,5 +1,5 @@
 import { Suspense, useEffect, useMemo, useRef, useState } from "react";
-import { Canvas, useFrame } from "@react-three/fiber";
+import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { Html, OrbitControls, useTexture } from "@react-three/drei";
 import * as THREE from "three";
 import { PROJECTS, typeColor } from "@/lib/world-data";
@@ -478,6 +478,22 @@ function StarConstellations() {
   );
 }
 
+function ResponsiveCamera() {
+  const { camera, size } = useThree();
+
+  useEffect(() => {
+    if (!(camera instanceof THREE.PerspectiveCamera)) return;
+    const aspect = size.width / Math.max(size.height, 1);
+    const nextFov = aspect < 1 ? Math.min(62, 36 / Math.max(aspect, 0.58)) : 36;
+    if (Math.abs(camera.fov - nextFov) > 0.1) {
+      camera.fov = nextFov;
+      camera.updateProjectionMatrix();
+    }
+  }, [camera, size.width, size.height]);
+
+  return null;
+}
+
 function GlobeFallback() {
   return (
     <Html center>
@@ -594,14 +610,16 @@ export default function PlanetGlobe({
   };
 
   return (
-    <div style={{ position: "relative", width: "100%", height: "100%" }}>
+    <div style={{ position: "relative", width: "100%", height: "100%", overflow: "hidden" }}>
       <Canvas
+        style={{ width: "100%", height: "100%", display: "block" }}
         dpr={[1, 1.75]}
         camera={{ position: [0, 0, 10.5], fov: 36, near: 0.1, far: 100 }}
         gl={{ alpha: true, antialias: true, powerPreference: "high-performance" }}
         onCreated={({ gl }) => gl.setClearColor(0x000000, 0)}
         onPointerMissed={() => onSelectProject(null)}
       >
+        <ResponsiveCamera />
         <Suspense fallback={<GlobeFallback />}>
           {!isDay && <StarConstellations />}
           <GlobeScene
